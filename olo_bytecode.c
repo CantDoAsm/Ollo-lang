@@ -1,18 +1,20 @@
-#include "bytecode.h"
-#include "da.h"
-#include <stdint.h>
+#include "olo_bytecode.h"
+
 GEN_DA_IMPL(u8, OpCode)
 GEN_DA_IMPL(Line, Line)
 GEN_DA_IMPL(Value, Value)
 // how many bytes does a constant index take up in the bytecode?
-#define OFFSET_SIZE 3
-#define MAX_CONSTANTS ((1u << (8 * OFFSET_SIZE)) - 1) // 16,777,215
 void init_bytecode(Bytecode *b) {
   init_Value_da(&b->constants);
   init_Line_da(&b->lines.lines);
   init_u8_da(&b->code);
 }
-void add_opcode(Bytecode *b, OpCodeType opcode, size_t line) {
+void deinit_bytecode(Bytecode *b) {
+  deinit_Value_da(&b->constants);
+  deinit_Line_da(&b->lines.lines);
+  deinit_u8_da(&b->code);
+}
+void add_opcode(Bytecode *b, OpCode opcode, size_t line) {
   append_u8_da(&b->code, opcode);
   add_line(&b->lines, line);
 }
@@ -26,7 +28,7 @@ i64 add_const(Bytecode *b, Value value) {
 }
 
 void emit_const(Bytecode *b, size_t index) {
-  append_u8_da(&b->code, OP_CONST); // the opcode itself
+  append_u8_da(&b->code, OC_CONST); // the opcode itself
   for (size_t i = 0; i < OFFSET_SIZE; ++i) {
     append_u8_da(&b->code, (uint8_t)((index >> (i * 8)) & 0xFF));
   }

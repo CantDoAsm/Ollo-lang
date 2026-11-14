@@ -1,0 +1,20 @@
+#ifndef OLO_VM_H
+#define OLO_VM_H
+#include "olo_bytecode.h"
+#include "olo_da.h"
+
+typedef struct {
+  Bytecode chunk;
+  size_t ip;
+  ValueArray stack;
+} olo_VM;
+typedef enum {
+  ER_NO_ERR, //
+  ER_RUNTIME_ERR
+} ExecResult;
+void value_push(olo_VM *vm, Value item);
+Value value_pop(olo_VM *vm);
+void init_vm(olo_VM *vm);
+ExecResult run_vm(olo_VM *vm);
+void free_vm(olo_VM *vm);
+#endif
