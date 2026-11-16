@@ -3,6 +3,7 @@
 #include "common.h"
 #include "olo_da.h"
 #include "olo_value.h"
+// how many bytes does a constant index take up in the bytecode?
 #define OFFSET_SIZE 3                                 // bytes
 #define MAX_CONSTANTS ((1u << (8 * OFFSET_SIZE)) - 1) // 16,777,215
 typedef enum {
@@ -43,9 +44,9 @@ typedef struct {
   size_t number;
   size_t occurances;
 } Line;
-GEN_DA_HEAD(u8, OpCode)
-GEN_DA_HEAD(Line, Line)
-GEN_DA_HEAD(Value, Value)
+GEN_DA_HEAD(olo_u8, OpCodeArray)
+GEN_DA_HEAD(Line, LineArray)
+GEN_DA_HEAD(Value, ValueArray)
 typedef struct {
   LineArray lines;
   size_t last_line;
@@ -63,6 +64,7 @@ void add_line(Lines *l, size_t line);
 // is one
 size_t get_line(Lines *l, size_t offset);
 void add_opcode(Bytecode *b, OpCode opcode, size_t line);
-i64 add_const(Bytecode *b, Value value);
+olo_i64 add_const(Bytecode *b, Value value);
 void emit_const(Bytecode *b, size_t index);
+void dump_bytecode( Bytecode *b);
 #endif

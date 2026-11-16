@@ -1,8 +1,12 @@
 #include "olo_vm.h"
 #include "olo_bytecode.h"
+#include "olo_value.h"
 #include <stdio.h>
 
-GEN_DA_IMPL(Value, Value)
+#define STACK_TRACE
+
+
+GEN_DA_IMPL(Value, ValueArray)
 void init_vm(olo_VM *vm) {
   vm->ip = 0;
   init_bytecode(&vm->chunk);
@@ -10,15 +14,21 @@ void init_vm(olo_VM *vm) {
 }
 
 static size_t read_offset(olo_VM *vm) {
-  const u8 *p = &vm->chunk.code.items[vm->ip];
+  const olo_u8 *p = &vm->chunk.code.items[vm->ip + 1];
   size_t v = 0;
   for (size_t i = 0; i < OFFSET_SIZE; ++i)
     v |= (size_t)p[i] << (i * 8); // little-endian, matches the emitter
-  vm->ip += OFFSET_SIZE;
+  vm->ip += OFFSET_SIZE + 1;
   return v;
 }
 ExecResult run_vm(olo_VM *vm) {
+
   while (vm->ip < vm->chunk.code.count) {
+  #ifdef STACK_TRACE
+  
+  dump_stack(vm);
+  puts("\n");
+  #endif
     OpCode current_opcode = (OpCode)vm->chunk.code.items[vm->ip];
     switch (current_opcode) {
     case OC_CONST: {
@@ -30,8 +40,24 @@ ExecResult run_vm(olo_VM *vm) {
       return ER_NO_ERR;
       break;
     }
+    case OC_ADD: {
+      if (vm->stack.count < 2) {
+        fprintf(stderr, "Stack underflow in OC_ADD\n");
+        return ER_RUNTIME_ERR;
+      }
+      Value rhs = vm->stack.items[vm->stack.count - 1];
+      Value lhs = vm->stack.items[vm->stack.count - 2];
+      if (lhs.type != VT_INT || rhs.type != VT_INT) {
+        fprintf(stderr, "OC_ADD requires integer operands\n");
+        return ER_RUNTIME_ERR;
+      }
+      vm->stack.count -= 2;
+      value_push(vm, NUM_AS_VAL(lhs.as.integer + rhs.as.integer));
+      vm->ip++;
+      break;
+    }
     default:
-      fprintf(stderr, "Illegal Instruction!\n");
+      fprintf(stderr, "Illegal Instruction! %d\n", current_opcode);
       return ER_RUNTIME_ERR;
     }
   }
@@ -48,4 +74,35 @@ Value value_pop(olo_VM *vm) {
     // TODO: report stack underflow
   }
   return vm->stack.items[--vm->stack.count];
+}
+
+void dump_stack(const olo_VM *vm) {
+  if (vm->stack.count == 0) {
+    printf("[empty]\n");
+  }
+  for (size_t i = 0; i < vm->stack.count; ++i){
+    Value current_value = vm->stack.items[i];
+    switch(current_value.type) {
+      case VT_INT:
+      printf("[int][%ld]", current_value.as.integer);
+      break;
+      case VT_DEC:
+      printf("[dec][%f]", current_value.as.decimal);
+      break;
+      case VT_BOOLEAN:
+      printf("[bool][%s]", current_value.as.boolean? "true" : "false");
+      break;
+      case VT_STR:
+      printf("[str][%s]", current_value.as.string.items);
+      break;
+      case VT_STR_VIEW:
+      printf("[sv][%s]", current_value.as.sv.str);
+      break;
+      case VT_NIL:
+      printf("[nil]");
+      break;
+    }
+    puts("");
+
+  }
 }

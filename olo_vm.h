@@ -8,13 +8,16 @@ typedef struct {
   size_t ip;
   ValueArray stack;
 } olo_VM;
+// ER stands for 'Execution Error'.
 typedef enum {
   ER_NO_ERR, //
   ER_RUNTIME_ERR
 } ExecResult;
+
 void value_push(olo_VM *vm, Value item);
 Value value_pop(olo_VM *vm);
 void init_vm(olo_VM *vm);
 ExecResult run_vm(olo_VM *vm);
 void free_vm(olo_VM *vm);
+void dump_stack(const olo_VM *vm);
 #endif

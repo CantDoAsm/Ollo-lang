@@ -1,36 +1,38 @@
 #include "olo_bytecode.h"
+#include <stdio.h>
 
-GEN_DA_IMPL(u8, OpCode)
-GEN_DA_IMPL(Line, Line)
-GEN_DA_IMPL(Value, Value)
-// how many bytes does a constant index take up in the bytecode?
+
+GEN_DA_IMPL(olo_u8, OpCodeArray)
+GEN_DA_IMPL(Line, LineArray)
+GEN_DA_IMPL(Value, ValueArray)
+
 void init_bytecode(Bytecode *b) {
   init_Value_da(&b->constants);
   init_Line_da(&b->lines.lines);
-  init_u8_da(&b->code);
+  init_olo_u8_da(&b->code);
 }
 void deinit_bytecode(Bytecode *b) {
   deinit_Value_da(&b->constants);
   deinit_Line_da(&b->lines.lines);
-  deinit_u8_da(&b->code);
+  deinit_olo_u8_da(&b->code);
 }
 void add_opcode(Bytecode *b, OpCode opcode, size_t line) {
-  append_u8_da(&b->code, opcode);
+  append_olo_u8_da(&b->code, opcode);
   add_line(&b->lines, line);
 }
-i64 add_const(Bytecode *b, Value value) {
+olo_i64 add_const(Bytecode *b, Value value) {
   if (b->constants.count > MAX_CONSTANTS)
     return -1;
 
   size_t index = b->constants.count;
   append_Value_da(&b->constants, value);
-  return (i64)index;
+  return (olo_i64)index;
 }
 
 void emit_const(Bytecode *b, size_t index) {
-  append_u8_da(&b->code, OC_CONST); // the opcode itself
+  append_olo_u8_da(&b->code, OC_CONST); // the opcode itself
   for (size_t i = 0; i < OFFSET_SIZE; ++i) {
-    append_u8_da(&b->code, (uint8_t)((index >> (i * 8)) & 0xFF));
+    append_olo_u8_da(&b->code, (uint8_t)((index >> (i * 8)) & 0xFF));
   }
 }
 void add_line(Lines *l, size_t line) {
@@ -51,4 +53,9 @@ size_t get_line(Lines *l, size_t offset) {
     }
   }
   return 0;
+}
+void dump_bytecode(Bytecode *b){
+  for (size_t i = 0; i < b->code.count; ++i) {
+    printf("%zu: [%u]\n", i, b->code.items[i]);
+  }
 }
