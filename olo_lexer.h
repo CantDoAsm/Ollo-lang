@@ -1,10 +1,30 @@
 #ifndef OLO_LEXER_H
 #define OLO_LEXER_H
 #include "stdbool.h"
-
 #include "common.h"
 #include "olo_da.h"
 #include <stdio.h>
+// ollo language syntax:
+// ollo will be fairly C-based with some alterations
+// builtin print function:
+// <print> (<literal/variable>, <literal/variable>, ...)
+// print the given value list between the paranthesis to the stdout
+// variable declaration:
+// <ident>: <type> = <literal>
+// scopes:
+// {<code>}
+// control flow:
+// if <expression> <scope>
+// execute <scope> if expression evluates to true
+// (after if statement) else  <scope>
+// execute <scope> if previous if-statement expression is false
+// while <expression> <scope>
+// execute <scope> and check <expression> to either exit if it is false or continue repeating if true.
+// functions:
+// fn (<ident>: <type>, <ident>: <type> ...) -> <type> <scope>
+// list the parameters in the parenthesis with <ident>: <type> pairs then
+// use the arrow operator to point to the return type(only one value) 
+// can be omitted if no return happens
 typedef enum {
     TK_INT_LIT,
     TK_ADD,
@@ -29,6 +49,7 @@ typedef enum {
     TK_RPAREN,
     TK_LBRACE,
     TK_RBRACE,
+    TK_ARROW,
     TK_PRINT,
     TK_DEC_LIT,
     TK_EOF,

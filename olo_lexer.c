@@ -222,7 +222,15 @@ Token next_token(LexerState *ls) {
         advance_char(ls);
         switch (character) {
             case '+': token = make_token(TK_ADD); break;
-            case '-': token = make_token(TK_SUB); break;
+            case '-': {
+                if (ls->current_char == '>'){
+                    advance_char(ls);
+                    token = make_token(TK_ARROW);
+                } else {
+                token = make_token(TK_SUB);
+                }
+                break;
+            }
             case '*': token = make_token(TK_MULT); break;
             case '/': token = make_token(TK_DIV); break;
             case '{': token = make_token(TK_LBRACE); break;
