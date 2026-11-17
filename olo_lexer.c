@@ -6,11 +6,11 @@
 
 GEN_DA_IMPL(Token, Tokens)
 
-static void advance_char(LexerState *ls) {
+static void advance_char(olo_Lexer *ls) {
     ls->current_char = fgetc(ls->fp);
 }
 
-bool init_lexer_state(LexerState *ls, const char *path) {
+bool init_lexer_state(olo_Lexer *ls, const char *path) {
     ls->line = 1;
     ls->fp = fopen(path, "r");
     if (!ls->fp) {
@@ -28,13 +28,14 @@ bool init_lexer_state(LexerState *ls, const char *path) {
     return true;
 }
 
-void deinit_lexer_state(LexerState *ls) {
+void deinit_lexer_state(olo_Lexer *ls) {
     if (ls->fp) {
         fclose(ls->fp);
     }
     for (size_t i = 0; i < ls->tokens.count; ++i) {
         Token *token = &ls->tokens.items[i];
-        if (token->type == TK_STR_LIT || token->type == TK_INVALID) {
+        if (token->type == TK_STR_LIT || token->type == TK_IDENTIFIER ||
+            token->type == TK_INVALID) {
             free(token->value.string);
         }
     }
@@ -61,6 +62,23 @@ static bool append_char(char **buffer, size_t *length, size_t *capacity,
     return true;
 }
 
+static const struct {
+    const char *str;
+    TokenType type;
+} Keywords[] = {
+    {"if", TK_IF},
+    {"else", TK_ELSE},
+    {"while", TK_WHILE},
+    {"fn", TK_FN},
+    {"int", TK_INT},
+    {"float", TK_FLOAT},
+    {"String", TK_STR},
+    {"boolean", TK_BOOL},
+    {"return", TK_RETURN},
+    {"and", TK_AND},
+    {"or", TK_OR},
+};
+
 static Token token_from_word(char *word) {
     Token token;
     if (strcmp(word, "true") == 0) {
@@ -72,7 +90,14 @@ static Token token_from_word(char *word) {
     } else if (strcmp(word, "print") == 0) {
         token = make_token(TK_PRINT);
     } else {
-        token = make_token(TK_INVALID);
+        for (size_t i = 0; i < sizeof(Keywords) / sizeof(Keywords[0]); ++i) {
+            if (strcmp(word, Keywords[i].str) == 0) {
+                token = make_token(Keywords[i].type);
+                free(word);
+                return token;
+            }
+        }
+        token = make_token(TK_IDENTIFIER);
         token.value.string = word;
         return token;
     }
@@ -80,7 +105,7 @@ static Token token_from_word(char *word) {
     return token;
 }
 
-static Token scan_number(LexerState *ls) {
+static Token scan_number(olo_Lexer *ls) {
     char *text = NULL;
     size_t length = 0, capacity = 0;
     bool has_decimal = false;
@@ -125,7 +150,7 @@ static Token scan_number(LexerState *ls) {
     return token;
 }
 
-static Token scan_word(LexerState *ls) {
+static Token scan_word(olo_Lexer *ls) {
     char *word = NULL;
     size_t length = 0, capacity = 0;
     while (isalnum((unsigned char)ls->current_char) ||
@@ -140,7 +165,7 @@ static Token scan_word(LexerState *ls) {
     return token_from_word(word);
 }
 
-static Token scan_string(LexerState *ls) {
+static Token scan_string(olo_Lexer *ls) {
     char *text = NULL;
     size_t length = 0, capacity = 0;
     advance_char(ls);
@@ -199,7 +224,7 @@ static Token make_invalid_char(int character) {
     return token;
 }
 
-Token next_token(LexerState *ls) {
+Token next_token(olo_Lexer *ls) {
     while (isspace((unsigned char)ls->current_char)) {
         if (ls->current_char == '\n') {
             ++ls->line;
@@ -237,6 +262,8 @@ Token next_token(LexerState *ls) {
             case '}': token = make_token(TK_RBRACE); break;
             case '(': token = make_token(TK_LPAREN); break;
             case ')': token = make_token(TK_RPAREN); break;
+            case ',': token = make_token(TK_COMMA); break;
+            case ':': token = make_token(TK_COLON); break;
             case '!':
                 if (ls->current_char == '=') {
                     advance_char(ls);

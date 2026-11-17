@@ -21,7 +21,7 @@
 // while <expression> <scope>
 // execute <scope> and check <expression> to either exit if it is false or continue repeating if true.
 // functions:
-// fn (<ident>: <type>, <ident>: <type> ...) -> <type> <scope>
+// fn <ident>(<ident>: <type>, <ident>: <type> ...) -> <type> <scope>
 // list the parameters in the parenthesis with <ident>: <type> pairs then
 // use the arrow operator to point to the return type(only one value) 
 // can be omitted if no return happens
@@ -43,15 +43,29 @@ typedef enum {
     TK_LESS_EQ,
     TK_HIGHER_EQ,
     TK_NOT,
-    TK_AND,
-    TK_OR,
     TK_LPAREN,
     TK_RPAREN,
     TK_LBRACE,
     TK_RBRACE,
+    TK_COMMA,
+    TK_COLON,
     TK_ARROW,
     TK_PRINT,
     TK_DEC_LIT,
+
+    TK_AND,
+    TK_OR,
+    TK_IF,
+    TK_ELSE,
+    TK_WHILE,
+    TK_FN,
+    TK_INT,
+    TK_FLOAT,
+    TK_STR,
+    TK_BOOL,
+    TK_RETURN,
+
+    TK_IDENTIFIER,
     TK_EOF,
     TK_INVALID,
 } TokenType;
@@ -71,8 +85,8 @@ typedef struct {
     int current_char;
     FILE *fp;
     size_t line;
-} LexerState;
-bool init_lexer_state(LexerState *ls, const char *path);
-void deinit_lexer_state(LexerState *ls);
-Token next_token(LexerState *ls);
+} olo_Lexer;
+bool init_lexer_state(olo_Lexer *ls, const char *path);
+void deinit_lexer_state(olo_Lexer *ls);
+Token next_token(olo_Lexer *ls);
 #endif
