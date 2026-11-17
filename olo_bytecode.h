@@ -9,7 +9,9 @@
 typedef enum {
   OC_FALSE = 0,
   OC_TRUE,
-  OC_PRINT, //
+  OC_PRINTI,
+  OC_PRINTD,
+  OC_PRINTS,
   OC_EXIT,
   OC_CONST,
   OC_PUSH,

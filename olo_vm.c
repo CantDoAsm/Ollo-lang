@@ -3,10 +3,7 @@
 #include "olo_value.h"
 #include <stdio.h>
 
-#define STACK_TRACE
-
-
-GEN_DA_IMPL(Value, ValueArray)
+//#define STACK_TRACE
 void init_vm(olo_VM *vm) {
   vm->ip = 0;
   init_bytecode(&vm->chunk);
@@ -20,6 +17,16 @@ static size_t read_offset(olo_VM *vm) {
     v |= (size_t)p[i] << (i * 8); // little-endian, matches the emitter
   vm->ip += OFFSET_SIZE + 1;
   return v;
+}
+
+static void print_int(olo_i64 integer){
+  printf("%ld\n", integer);
+}
+static void print_dec(double decimal){
+  printf("%f\n", decimal);
+}
+static void print_str(olo_StringView sv) {
+  printf("%.*s\n", (int)sv.len, sv.str);
 }
 ExecResult run_vm(olo_VM *vm) {
 
@@ -40,24 +47,28 @@ ExecResult run_vm(olo_VM *vm) {
       return ER_NO_ERR;
       break;
     }
+    case OC_PRINTD:
+    print_dec(value_pop(vm).as.decimal);
+    vm->ip++;
+    break;
+    case OC_PRINTI:
+    print_int(value_pop(vm).as.integer);
+    vm->ip++;
+    break;
+    case OC_PRINTS:
+    print_str(value_pop(vm).as.sv);
+    vm->ip++;
+    break;
     case OC_ADD: {
-      if (vm->stack.count < 2) {
-        fprintf(stderr, "Stack underflow in OC_ADD\n");
-        return ER_RUNTIME_ERR;
-      }
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
-      if (lhs.type != VT_INT || rhs.type != VT_INT) {
-        fprintf(stderr, "OC_ADD requires integer operands\n");
-        return ER_RUNTIME_ERR;
-      }
       vm->stack.count -= 2;
       value_push(vm, NUM_AS_VAL(lhs.as.integer + rhs.as.integer));
       vm->ip++;
       break;
     }
     default:
-      fprintf(stderr, "Illegal Instruction! %d\n", current_opcode);
+      fprintf(stderr, "Illegal Instruction %d!\n", current_opcode);
       return ER_RUNTIME_ERR;
     }
   }

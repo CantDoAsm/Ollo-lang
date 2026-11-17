@@ -1,0 +1,57 @@
+#ifndef OLO_LEXER_H
+#define OLO_LEXER_H
+#include "stdbool.h"
+
+#include "common.h"
+#include "olo_da.h"
+#include <stdio.h>
+typedef enum {
+    TK_INT_LIT,
+    TK_ADD,
+    TK_SUB,
+    TK_MULT,
+    TK_DIV,
+    TK_STR_LIT,
+    TK_TRUE,
+    TK_FALSE,
+    TK_NIL,
+    TK_EQ,
+    TK_EQ_EQ,
+    TK_NEQ,
+    TK_LESS,
+    TK_HIGHER,
+    TK_LESS_EQ,
+    TK_HIGHER_EQ,
+    TK_NOT,
+    TK_AND,
+    TK_OR,
+    TK_LPAREN,
+    TK_RPAREN,
+    TK_LBRACE,
+    TK_RBRACE,
+    TK_PRINT,
+    TK_DEC_LIT,
+    TK_EOF,
+    TK_INVALID,
+} TokenType;
+typedef struct {
+    TokenType type;
+    union value {
+        double decimal;
+        olo_i64 integer;
+        char *string; // heap allocated
+    } value;
+} Token;
+
+GEN_DA_HEAD(Token, Tokens)
+
+typedef struct {
+    Tokens tokens;
+    int current_char;
+    FILE *fp;
+    size_t line;
+} LexerState;
+bool init_lexer_state(LexerState *ls, const char *path);
+void deinit_lexer_state(LexerState *ls);
+Token next_token(LexerState *ls);
+#endif
