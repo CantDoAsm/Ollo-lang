@@ -5,7 +5,7 @@
 > This project is mid-development and lacks a lot of features
 
 Ollo is: a C-like, statically typed, interpreted, programming language aiming to create a simple and small interpreted language
-with essential static typing backed-in at compile time.
+with  static typing backed-in at compile time.
 
 ## Prerequisites
 
