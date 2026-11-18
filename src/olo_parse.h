@@ -40,6 +40,8 @@ typedef struct {
     Node *head; // head of the AST
 } olo_Parser;
 bool init_parser(olo_Parser *parser, const char *source);
+void deinit_parser(olo_Parser *parser);
 Node *make_node(NodeKind kind, Token token);
 Node *make_binary_node(Token op, Node *lhs, Node *rhs);
+void parse_ast(olo_Parser *parser);
 #endif

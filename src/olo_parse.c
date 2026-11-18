@@ -14,6 +14,10 @@ bool init_parser(olo_Parser *parser, const char *source){
     parse_advance(parser);
     return true;
 }
+void deinit_parser(olo_Parser *parser){
+    deinit_lexer_state(&parser->lexer);
+    
+}
 static olo_i32 precedence_for(TokenType type) {
     switch (type) {
         case TK_ADD:

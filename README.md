@@ -1,15 +1,16 @@
 
 # Ollo Programming Language
 
-> [!WARNING]
-> This project is mid-development and lacks a lot of features
+![Ollo language icon: ollan the happy square](ollan_hd.png)
 
-Ollo is: a C-like, statically typed, interpreted, programming language aiming to create a simple and small interpreted language
-with  static typing backed-in at compile time.
+> [!WARNING]
+> This project is mid-development and unfinished
+
+Ollo is: a C-like, interpreted programming language with static typing backed-in
 
 ## Prerequisites
 
-Ollo is an entirely c99 standard codebase meaning you only need a c compiler and a command
+Ollo is an entirely c99 standard codebase meaning you only need a c compiler
 to compile all source files into one, for example:
 
 ```Bourne shell

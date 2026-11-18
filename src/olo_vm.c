@@ -3,7 +3,7 @@
 #include "olo_value.h"
 #include <stdio.h>
 
-//#define STACK_TRACE
+#define STACK_TRACE
 void init_vm(olo_VM *vm) {
   vm->ip = 0;
   init_bytecode(&vm->chunk);
@@ -64,6 +64,35 @@ ExecResult run_vm(olo_VM *vm) {
       Value lhs = vm->stack.items[vm->stack.count - 2];
       vm->stack.count -= 2;
       value_push(vm, NUM_AS_VAL(lhs.as.integer + rhs.as.integer));
+      vm->ip++;
+      break;
+    }
+    case OC_SUB: {
+      Value rhs = vm->stack.items[vm->stack.count - 1];
+      Value lhs = vm->stack.items[vm->stack.count - 2];
+      vm->stack.count -= 2;
+      value_push(vm, NUM_AS_VAL(lhs.as.integer - rhs.as.integer));
+      vm->ip++;
+      break;
+    }
+    case OC_MULT: {
+      Value rhs = vm->stack.items[vm->stack.count - 1];
+      Value lhs = vm->stack.items[vm->stack.count - 2];
+      vm->stack.count -= 2;
+      value_push(vm, NUM_AS_VAL(lhs.as.integer * rhs.as.integer));
+      vm->ip++;
+      break;
+    }
+    case OC_DIV: {
+      Value rhs = vm->stack.items[vm->stack.count - 1];
+      Value lhs = vm->stack.items[vm->stack.count - 2];
+      if (rhs.as.integer == 0) {
+        // TODO: report runtime error
+        return ER_RUNTIME_ERR;
+      }
+      vm->stack.count -= 2;
+
+      value_push(vm, NUM_AS_VAL(lhs.as.integer / rhs.as.integer));
       vm->ip++;
       break;
     }
