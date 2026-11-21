@@ -3,11 +3,14 @@
 #include "olo_bytecode.h"
 #include "olo_da.h"
 
+
 typedef struct {
   Bytecode chunk;
   size_t ip;
   ValueArray stack;
+  ValueArray globals;
 } olo_VM;
+
 // ER stands for 'Execution Error'.
 typedef enum {
   ER_NO_ERR, //

@@ -22,6 +22,9 @@
 typedef enum {
     ND_BINARY,
     ND_INT,
+    ND_VAR_DECL,
+    ND_VARIABLE,
+    ND_PROGRAM,
 } NodeKind;
 typedef struct Node Node;
 
@@ -30,6 +33,7 @@ struct Node {
     Token token; // Tokens store numeric values associated with them
     Node  *lhs;
     Node *rhs;
+    Node *next;
 };
 typedef Node* NodePtr;
 GEN_DA_HEAD(NodePtr, NodeList)
@@ -43,5 +47,5 @@ bool init_parser(olo_Parser *parser, const char *source);
 void deinit_parser(olo_Parser *parser);
 Node *make_node(NodeKind kind, Token token);
 Node *make_binary_node(Token op, Node *lhs, Node *rhs);
-void parse_ast(olo_Parser *parser);
+bool parse_ast(olo_Parser *parser);
 #endif

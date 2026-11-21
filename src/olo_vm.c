@@ -2,14 +2,22 @@
 #include "olo_bytecode.h"
 #include "olo_value.h"
 #include <stdio.h>
+#include <stdbool.h>
 
 #define STACK_TRACE
 void init_vm(olo_VM *vm) {
   vm->ip = 0;
   init_bytecode(&vm->chunk);
   init_Value_da(&vm->stack);
+  init_Value_da(&vm->globals);
 }
 
+void free_vm(olo_VM *vm) {
+  deinit_Value_da(&vm->stack);
+  deinit_bytecode(&vm->chunk);
+  deinit_Value_da(&vm->globals);
+
+}
 static size_t read_offset(olo_VM *vm) {
   const olo_u8 *p = &vm->chunk.code.items[vm->ip + 1];
   size_t v = 0;
@@ -28,6 +36,20 @@ static void print_dec(double decimal){
 static void print_str(olo_StringView sv) {
   printf("%.*s\n", (int)sv.len, sv.str);
 }
+
+static bool value_as_double(Value value, double *result) {
+  switch (value.type) {
+    case VT_INT:
+      *result = (double)value.as.integer;
+      return true;
+    case VT_DEC:
+      *result = value.as.decimal;
+      return true;
+    default:
+      return false;
+  }
+}
+
 ExecResult run_vm(olo_VM *vm) {
 
   while (vm->ip < vm->chunk.code.count) {
@@ -63,7 +85,18 @@ ExecResult run_vm(olo_VM *vm) {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       vm->stack.count -= 2;
-      value_push(vm, NUM_AS_VAL(lhs.as.integer + rhs.as.integer));
+      if (lhs.type == VT_DEC || rhs.type == VT_DEC) {
+        double lhs_number;
+        double rhs_number;
+        if (!value_as_double(lhs, &lhs_number) ||
+            !value_as_double(rhs, &rhs_number)) {
+          fprintf(stderr, "addition requires numeric operands\n");
+          return ER_RUNTIME_ERR;
+        }
+        value_push(vm, DEC_AS_VAL(lhs_number + rhs_number));
+      } else {
+        value_push(vm, NUM_AS_VAL(lhs.as.integer + rhs.as.integer));
+      }
       vm->ip++;
       break;
     }
@@ -71,7 +104,18 @@ ExecResult run_vm(olo_VM *vm) {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       vm->stack.count -= 2;
-      value_push(vm, NUM_AS_VAL(lhs.as.integer - rhs.as.integer));
+      if (lhs.type == VT_DEC || rhs.type == VT_DEC) {
+        double lhs_number;
+        double rhs_number;
+        if (!value_as_double(lhs, &lhs_number) ||
+            !value_as_double(rhs, &rhs_number)) {
+          fprintf(stderr, "subtraction requires numeric operands\n");
+          return ER_RUNTIME_ERR;
+        }
+        value_push(vm, DEC_AS_VAL(lhs_number - rhs_number));
+      } else {
+        value_push(vm, NUM_AS_VAL(lhs.as.integer - rhs.as.integer));
+      }
       vm->ip++;
       break;
     }
@@ -79,21 +123,79 @@ ExecResult run_vm(olo_VM *vm) {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       vm->stack.count -= 2;
-      value_push(vm, NUM_AS_VAL(lhs.as.integer * rhs.as.integer));
+      if (lhs.type == VT_DEC || rhs.type == VT_DEC) {
+        double lhs_number;
+        double rhs_number;
+        if (!value_as_double(lhs, &lhs_number) ||
+            !value_as_double(rhs, &rhs_number)) {
+          fprintf(stderr, "multiplication requires numeric operands\n");
+          return ER_RUNTIME_ERR;
+        }
+        value_push(vm, DEC_AS_VAL(lhs_number * rhs_number));
+      } else {
+        value_push(vm, NUM_AS_VAL(lhs.as.integer * rhs.as.integer));
+      }
       vm->ip++;
       break;
     }
-    case OC_DIV: {
+    case OC_IDIV: {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       if (rhs.as.integer == 0) {
-        // TODO: report runtime error
+        fprintf(stderr, "integer division by zero\n");
         return ER_RUNTIME_ERR;
       }
       vm->stack.count -= 2;
 
       value_push(vm, NUM_AS_VAL(lhs.as.integer / rhs.as.integer));
       vm->ip++;
+      break;
+    }
+    case OC_FDIV: {
+      Value rhs = vm->stack.items[vm->stack.count - 1];
+      Value lhs = vm->stack.items[vm->stack.count - 2];
+      double lhs_number;
+      double rhs_number;
+      if (!value_as_double(lhs, &lhs_number) ||
+          !value_as_double(rhs, &rhs_number)) {
+        fprintf(stderr, "floating division requires numeric operands\n");
+        return ER_RUNTIME_ERR;
+      }
+      if (rhs_number == 0.0) {
+        fprintf(stderr, "floating division by zero\n");
+        return ER_RUNTIME_ERR;
+      }
+      vm->stack.count -= 2;
+
+      value_push(vm, DEC_AS_VAL(lhs_number / rhs_number));
+      vm->ip++;
+      break;
+    }
+    case OC_ISET_GLOBAL: {
+      if (vm->ip + 1 >= vm->chunk.code.count || vm->stack.count == 0) {
+        fprintf(stderr, "invalid global store instruction\n");
+        return ER_RUNTIME_ERR;
+      }
+      size_t slot = vm->chunk.code.items[vm->ip + 1];
+      while (vm->globals.count <= slot) {
+        append_Value_da(&vm->globals, (Value){.type = VT_NIL});
+      }
+      vm->globals.items[slot] = value_pop(vm);
+      vm->ip += 2;
+      break;
+    }
+    case OC_IGET_GLOBAL: {
+      if (vm->ip + 1 >= vm->chunk.code.count) {
+        fprintf(stderr, "invalid global load instruction\n");
+        return ER_RUNTIME_ERR;
+      }
+      size_t slot = vm->chunk.code.items[vm->ip + 1];
+      if (slot >= vm->globals.count) {
+        fprintf(stderr, "invalid global slot %zu\n", slot);
+        return ER_RUNTIME_ERR;
+      }
+      value_push(vm, vm->globals.items[slot]);
+      vm->ip += 2;
       break;
     }
     default:
@@ -104,10 +206,7 @@ ExecResult run_vm(olo_VM *vm) {
   return ER_NO_ERR;
 }
 
-void free_vm(olo_VM *vm) {
-  deinit_Value_da(&vm->stack);
-  deinit_bytecode(&vm->chunk);
-}
+
 void value_push(olo_VM *vm, Value item) { append_Value_da(&vm->stack, item); }
 Value value_pop(olo_VM *vm) {
   if (vm->stack.count == 0) {

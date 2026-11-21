@@ -18,9 +18,12 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  parse_ast(&compiler.parser);
+  if (!parse_ast(&compiler.parser)) {
+    deinit_compiler(&compiler);
+    return 1;
+  }
   if (!compile_node(&compiler, compiler.parser.head)) {
-    fprintf(stderr, "could not compile expression\n");
+    fprintf(stderr, "could not compile program\n");
     deinit_compiler(&compiler);
     return 1;
   }

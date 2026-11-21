@@ -225,15 +225,17 @@ static Token make_invalid_char(int character) {
 }
 
 Token next_token(olo_Lexer *ls) {
-    while (isspace((unsigned char)ls->current_char)) {
-        if (ls->current_char == '\n') {
-            ++ls->line;
-        }
+    while (isspace((unsigned char)ls->current_char) &&
+           ls->current_char != '\n') {
         advance_char(ls);
     }
 
     Token token;
-    if (ls->current_char == EOF) {
+    if (ls->current_char == '\n') {
+        token = make_token(TK_NEWLINE);
+        advance_char(ls);
+        ++ls->line;
+    } else if (ls->current_char == EOF) {
         token = make_token(TK_EOF);
     } else if (isdigit((unsigned char)ls->current_char)) {
         token = scan_number(ls);

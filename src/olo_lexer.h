@@ -68,6 +68,7 @@ typedef enum {
     TK_IDENTIFIER,
     TK_EOF,
     TK_INVALID,
+    TK_NEWLINE,
 } TokenType;
 typedef struct {
     TokenType type;

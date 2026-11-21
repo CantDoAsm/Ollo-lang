@@ -1,9 +1,33 @@
 #include "olo_parse.h"
+#include "olo_lexer.h"
 #include <stdio.h>
 GEN_DA_IMPL(NodePtr, NodeList)
 
 static void parse_advance(olo_Parser *parser) {
     parser->current = next_token(&parser->lexer);
+}
+
+static Token peek(const olo_Parser *parser) {
+    return parser->current;
+}
+
+static bool match(olo_Parser *parser, TokenType type) {
+    if (peek(parser).type != type) {
+        return false;
+    }
+
+    parse_advance(parser);
+    return true;
+}
+
+static bool consume(olo_Parser *parser, TokenType type) {
+    if (match(parser, type)) {
+        return true;
+    }
+
+    fprintf(stderr, "parse error: expected token %d, got %d\n",
+            type, peek(parser).type);
+    return false;
 }
 
 bool init_parser(olo_Parser *parser, const char *source){
@@ -51,50 +75,127 @@ Node *make_binary_node(Token op, Node *lhs, Node *rhs){
     return node;
 }
 static Node *parse_expression(olo_Parser *parser, olo_i32 minimum_precedence);
+static Node *parse_expression_rest(olo_Parser *parser, Node *left,
+                                   olo_i32 minimum_precedence);
 static Node *parse_prefix(olo_Parser *parser) {
-    if (parser->current.type == TK_INT_LIT) {
-        Token token = parser->current;
-        parse_advance(parser);
+    Token token = peek(parser);
+    if (match(parser, TK_INT_LIT)) {
         return make_node(ND_INT, token);
     }
-    if (parser->current.type == TK_LPAREN) {
-        parse_advance(parser);
+    if (match(parser, TK_IDENTIFIER)) {
+        return make_node(ND_VARIABLE, token);
+    }
+    if (match(parser, TK_LPAREN)) {
         Node *expression = parse_expression(parser, 0);
         if (!expression) {
             return NULL;
         }
-        if (parser->current.type != TK_RPAREN) {
+        if (!consume(parser, TK_RPAREN)) {
             free(expression);
             return NULL;
         }
-        parse_advance(parser);
+
         return expression;
     }
     return NULL;
 
 }
+static Node *parse_statement(olo_Parser *parser) {
+    if (peek(parser).type == TK_IDENTIFIER) {
+        Token name = peek(parser);
+        match(parser, TK_IDENTIFIER);
 
+        if (match(parser, TK_COLON)) {
+            if (!consume(parser, TK_INT) || !consume(parser, TK_EQ)) {
+                return NULL;
+            }
+
+            Node *initializer = parse_expression(parser, 0);
+            if (!initializer) {
+                return NULL;
+            }
+
+            Node *declaration = make_node(ND_VAR_DECL, name);
+            if (!declaration) {
+                free(initializer);
+                return NULL;
+            }
+            declaration->lhs = initializer;
+            return declaration;
+        }
+
+        Node *variable = make_node(ND_VARIABLE, name);
+        if (!variable) {
+            return NULL;
+        }
+        return parse_expression_rest(parser, variable, 0);
+    }
+
+    return parse_expression(parser, 0);
+}
 static Node *parse_expression(olo_Parser *parser, olo_i32 minimum_precedence) {
     Node *left = parse_prefix(parser);
     if (!left) {
         return NULL;
     }
+    return parse_expression_rest(parser, left, minimum_precedence);
+}
+
+static Node *parse_expression_rest(olo_Parser *parser, Node *left,
+                                   olo_i32 minimum_precedence) {
     while (left) {
-        olo_i32 precedence = precedence_for(parser->current.type);
+        Token operator = peek(parser);
+        olo_i32 precedence = precedence_for(operator.type);
         if (precedence == 0 || precedence < minimum_precedence){
             break;
         }
-        Token op = parser->current;
-        parse_advance(parser);
+        if (!consume(parser, operator.type)) {
+            return NULL;
+        }
         Node *right = parse_expression(parser, precedence + 1);
         if (!right) {
             return NULL;
         }
-        left = make_binary_node(op, left, right);
+        left = make_binary_node(operator, left, right);
     }
     return left;
 }
 
-void parse_ast(olo_Parser *parser){
-    parser->head = parse_expression(parser, 0);
-}  
+//void parse_declaration(olo_Parser *p){
+//    what comes here?
+//}
+
+bool parse_ast(olo_Parser *parser) {
+    parser->head = NULL;
+    Node *program = make_node(ND_PROGRAM, (Token){.type = TK_EOF});
+    if (!program) {
+        return false;
+    }
+
+    Node **next_statement = &program->lhs;
+    while (parser->current.type != TK_EOF) {
+        while (parser->current.type == TK_NEWLINE) {
+            parse_advance(parser);
+        }
+        if (parser->current.type == TK_EOF) {
+            break;
+        }
+
+        Node *statement = parse_statement(parser);
+        if (!statement) {
+            fprintf(stderr, "parse error: expected a statement\n");
+            return false;
+        }
+        *next_statement = statement;
+        next_statement = &statement->next;
+
+        if (parser->current.type != TK_NEWLINE &&
+            parser->current.type != TK_EOF) {
+            fprintf(stderr, "parse error: expected a newline between statements\n");
+            return false;
+        }
+    }
+
+    parser->head = program;
+    return true;
+}
