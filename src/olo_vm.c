@@ -74,6 +74,7 @@ ExecResult run_vm(olo_VM *vm) {
     vm->ip++;
     break;
     case OC_PRINTI:
+    (void)vm;
     print_int(value_pop(vm).as.integer);
     vm->ip++;
     break;

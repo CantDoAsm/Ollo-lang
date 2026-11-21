@@ -25,6 +25,7 @@ typedef enum {
     ND_VAR_DECL,
     ND_VARIABLE,
     ND_PROGRAM,
+    ND_PRINT,
 } NodeKind;
 typedef struct Node Node;
 
