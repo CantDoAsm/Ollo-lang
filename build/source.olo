@@ -1,1 +1,6 @@
-print(34 + 35/ 8)
+x: int = 1.2
+x = 0
+
+y: int = 8
+z: int = y + x 
+print(y)

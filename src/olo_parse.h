@@ -4,45 +4,47 @@
 #include "olo_lexer.h"
 // Ollo language parser
 // as per the parser, i will use a pratt parser, it is popular and 'just works'
-// an expression such as '(2 + 2) - (9 x 2) / 5' will be represented in memory as
+// an expression such as '(2 + 2) - (9 x 2) / 5' will be represented in memory
+// as
 /*
         -
         |
        / \
       /   \
     +       ÷
-    |       |     
+    |       |
    / \     / \
   2   2   x   5
-          |  
+          |
          / \
         9   2
 
 */
 typedef enum {
-    ND_BINARY,
-    ND_INT,
-    ND_VAR_DECL,
-    ND_VARIABLE,
-    ND_PROGRAM,
-    ND_PRINT,
+  ND_BINARY,
+  ND_INT,
+  ND_FLOAT,
+  ND_VAR_DECL,
+  ND_VARIABLE,
+  ND_PROGRAM,
+  ND_PRINT,
 } NodeKind;
 typedef struct Node Node;
 
 struct Node {
-    NodeKind kind;
-    Token token; // Tokens store numeric values associated with them
-    Node  *lhs;
-    Node *rhs;
-    Node *next;
+  NodeKind kind;
+  Token token; // Tokens store numeric values associated with them
+  Node *lhs;
+  Node *rhs;
+  Node *next;
 };
-typedef Node* NodePtr;
+typedef Node *NodePtr;
 GEN_DA_HEAD(NodePtr, NodeList)
 
 typedef struct {
-    olo_Lexer lexer; // stores the current line number as well
-    Token current;
-    Node *head; // head of the AST
+  olo_Lexer lexer; // stores the current line number as well
+  Token current;
+  Node *head; // head of the AST
 } olo_Parser;
 bool init_parser(olo_Parser *parser, const char *source);
 void deinit_parser(olo_Parser *parser);

@@ -1,6 +1,6 @@
 #include "olo_parse.h"
 #include "olo_lexer.h"
-#include <linux/limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 GEN_DA_IMPL(NodePtr, NodeList)
 
@@ -19,13 +19,23 @@ static bool match(olo_Parser *parser, TokenType type) {
   return true;
 }
 
+static void parse_error(olo_Parser *parser, const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  fprintf(stderr, "ollo: parse error on line %zu: ", parser->lexer.line);
+  fprintf(stderr, fmt, args);
+  va_end(args);
+}
+
 static bool consume(olo_Parser *parser, TokenType type) {
   if (match(parser, type)) {
     return true;
   }
 
-  fprintf(stderr, "parse error: expected token %d, got %d\n", type,
-          peek(parser).type);
+  // fprintf(stderr, "parse error: expected token %d, got %d\n", type,
+  //         peek(parser).type);
+  parse_error(parser, "expected token %d, got %d instead\n", type,
+              peek(parser).type);
   return false;
 }
 
@@ -78,6 +88,9 @@ static Node *parse_prefix(olo_Parser *parser) {
   if (match(parser, TK_INT_LIT)) {
     return make_node(ND_INT, token);
   }
+  if (match(parser, TK_DEC_LIT)) {
+    return make_node(ND_FLOAT, token);
+  }
   if (match(parser, TK_IDENTIFIER)) {
     return make_node(ND_VARIABLE, token);
   }
@@ -101,7 +114,8 @@ static Node *parse_statement(olo_Parser *parser) {
     match(parser, TK_IDENTIFIER);
 
     if (match(parser, TK_COLON)) {
-      if (!consume(parser, TK_INT) || !consume(parser, TK_EQ)) {
+      if ((!match(parser, TK_INT) && !match(parser, TK_FLOAT)) ||
+          !consume(parser, TK_EQ)) {
         return NULL;
       }
 
@@ -128,30 +142,30 @@ static Node *parse_statement(olo_Parser *parser) {
     Token print_token = peek(parser);
 
     if (!consume(parser, TK_PRINT) || !consume(parser, TK_LPAREN)) {
-        return NULL;
+      return NULL;
     }
 
     Node *print_node = make_node(ND_PRINT, print_token);
     if (!print_node) {
-        return NULL;
+      return NULL;
     }
 
     Node **next_argument = &print_node->lhs;
 
     if (peek(parser).type != TK_RPAREN) {
-        do {
-            Node *expr = parse_expression(parser, 0);
-            if (!expr) {
-                return NULL;
-            }
+      do {
+        Node *expr = parse_expression(parser, 0);
+        if (!expr) {
+          return NULL;
+        }
 
-            *next_argument = expr;
-            next_argument = &expr->next;
-        } while (match(parser, TK_COMMA));
+        *next_argument = expr;
+        next_argument = &expr->next;
+      } while (match(parser, TK_COMMA));
     }
 
     if (!consume(parser, TK_RPAREN)) {
-        return NULL;
+      return NULL;
     }
 
     return print_node;
@@ -205,14 +219,18 @@ bool parse_ast(olo_Parser *parser) {
 
     Node *statement = parse_statement(parser);
     if (!statement) {
-      fprintf(stderr, "parse error: expected a statement\n");
+
+      // printf(stderr, "parse error: expected a statement\n");
+      parse_error(parser, "expected a statement\n");
       return false;
     }
     *next_statement = statement;
     next_statement = &statement->next;
 
     if (parser->current.type != TK_NEWLINE && parser->current.type != TK_EOF) {
-      fprintf(stderr, "parse error: expected a newline between statements\n");
+      // fprintf(stderr, "parse error: expected a newline between
+      // statements\n");
+      parse_error(parser, "expected a newline between statements\n");
       return false;
     }
   }

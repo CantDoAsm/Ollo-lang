@@ -1,11 +1,9 @@
-//#include "olo_bytecode.h"
-//#include "olo_value.h"
-//#include "olo_vm.h"
 #include "olo_compile.h"
 #include "olo_vm.h"
 #include <stdio.h>
 #include <assert.h>
 int main(int argc, char **argv) {
+  
   assert(sizeof(double) == 8 && "Architecture does not support 64-bit floats.");
   if (argc != 2) {
     fprintf(stderr, "usage: ollo <source>\n");
