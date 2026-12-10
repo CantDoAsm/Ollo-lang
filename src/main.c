@@ -1,4 +1,5 @@
 #include "olo_compile.h"
+#include "olo_sema.h"
 #include "olo_vm.h"
 #include <stdio.h>
 #include <assert.h>
@@ -17,6 +18,10 @@ int main(int argc, char **argv) {
   }
 
   if (!parse_ast(&compiler.parser)) {
+    deinit_compiler(&compiler);
+    return 1;
+  }
+  if (!analyze_program(compiler.parser.head)) {
     deinit_compiler(&compiler);
     return 1;
   }

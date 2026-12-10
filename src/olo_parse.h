@@ -2,6 +2,7 @@
 #define OLO_PARSE_H
 #include "common.h"
 #include "olo_lexer.h"
+#include "olo_value.h"
 // Ollo language parser
 // as per the parser, i will use a pratt parser, it is popular and 'just works'
 // an expression such as '(2 + 2) - (9 x 2) / 5' will be represented in memory
@@ -24,6 +25,7 @@ typedef enum {
   ND_BINARY,
   ND_INT,
   ND_FLOAT,
+  ND_CAST,
   ND_VAR_DECL,
   ND_VARIABLE,
   ND_PROGRAM,
@@ -34,6 +36,8 @@ typedef struct Node Node;
 struct Node {
   NodeKind kind;
   Token token; // Tokens store numeric values associated with them
+  TokenType declared_type;
+  ValueType resolved_type;
   Node *lhs;
   Node *rhs;
   Node *next;

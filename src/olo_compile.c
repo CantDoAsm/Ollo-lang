@@ -14,6 +14,7 @@ bool init_compiler(olo_Compiler *compiler, const char *source) {
   init_bytecode(&compiler->bytecode);
   init_Symbol_table(&compiler->symbol_table);
   if (!init_parser(&compiler->parser, source)) {
+    fprintf(stderr,"could not initialise parser\n");
     return false;
   }
   return true;
@@ -32,58 +33,6 @@ static void compile_error(olo_Compiler *compiler, const char *fmt, ...) {
   va_end(args);
 }
 
-static bool infer_print_type(olo_Compiler *compiler, Node *node,
-                             ValueType *type) {
-  if (!node) {
-    return false;
-  }
-
-  switch (node->kind) {
-  case ND_INT:
-    *type = VT_INT;
-    return true;
-  case ND_FLOAT:
-    *type = VT_DEC;
-    return true;
-  case ND_VARIABLE:;
-    Symbol symbol;
-
-    if (Symbol_table_get(&compiler->symbol_table, node->token.value.string,
-                         &symbol)) {
-      *type = symbol.type;
-      return true;
-    }
-    return false;
-
-  case ND_BINARY: {
-    ValueType lhs_type;
-    ValueType rhs_type;
-    if (!infer_print_type(compiler, node->lhs, &lhs_type) ||
-        !infer_print_type(compiler, node->rhs, &rhs_type)) {
-      return false;
-    }
-
-    if (node->token.type == TK_DIV || lhs_type == VT_DEC ||
-        rhs_type == VT_DEC) {
-      *type = VT_DEC;
-      return true;
-    }
-
-    switch (node->token.type) {
-    case TK_ADD:
-    case TK_SUB:
-    case TK_MULT:
-      *type = VT_INT;
-      return true;
-    default:
-      return false;
-    }
-  }
-
-  default:
-    return false;
-  }
-}
 bool compile_node(olo_Compiler *compiler, Node *node) {
   if (node == NULL)
     return false;
@@ -114,14 +63,25 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     }
     emit_const(&compiler->bytecode, (size_t)index);
     return true;
+  case ND_CAST:
+    if (!compile_node(compiler, node->lhs)) {
+      return false;
+    }
+    if (node->lhs->resolved_type != node->resolved_type) {
+      add_opcode(&compiler->bytecode,
+                 node->resolved_type == VT_DEC ? OC_I2F : OC_F2I,
+                 compiler->parser.lexer.line);
+    }
+    return true;
   case ND_BINARY:
     if (!compile_node(compiler, node->lhs) ||
-        !compile_node(compiler, node->rhs))
+        !compile_node(compiler, node->rhs)) {
       return false;
+    }
     OpCode opcode;
     switch (node->token.type) {
     case TK_ADD:
-      opcode = OC_ADD;
+      opcode = node->resolved_type == VT_DEC ? OC_FADD : OC_IADD;
       break;
     case TK_SUB:
       opcode = OC_SUB;
@@ -130,7 +90,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       opcode = OC_MULT;
       break;
     case TK_DIV:
-      opcode = OC_FDIV;
+      opcode = node->resolved_type == VT_DEC ? OC_FDIV : OC_IDIV;
       break;
     default:
       compile_error(compiler, "unknown operator '%d'\n", node->token.type);
@@ -140,13 +100,8 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     return true;
   case ND_VAR_DECL:;
     char *name = node->token.value.string;
-    if (!compile_node(compiler, node->lhs))
-      return false;
-    // variables are integer-type only for now. will add type checking and sema
-    // later
-    ValueType declared_type;
-    if (!infer_print_type(compiler, node->lhs, &declared_type)) {
-      compile_error(compiler, "could not infer variable type\n");
+    ValueType declared_type = node->resolved_type;
+    if (!compile_node(compiler, node->lhs)) {
       return false;
     }
 
@@ -163,7 +118,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
                  compiler->parser.lexer.line);
       break;
     default:
-      compile_error(compiler, "Unsupported variable type %d", declared_type);
+      compile_error(compiler, "Unsupported variable type %d\n", declared_type);
       return false;
     }
     append_olo_u8_da(&compiler->bytecode.code,
@@ -173,11 +128,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     for (Node *argument = node->lhs; argument != NULL;
          argument = argument->next) {
       ValueType type;
-      if (!infer_print_type(compiler, argument, &type)) {
-        // TODO: report unprintable
-        compile_error(compiler, "unprintable value");
-        return false;
-      }
+      type = argument->resolved_type;
       if (!compile_node(compiler, argument)) {
         return false;
       }
@@ -193,7 +144,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       }
       default: {
         // TODO: report unsupported argument type
-        compile_error(compiler, "unsupported argument to print %d", type);
+        compile_error(compiler, "unsupported argument to print %d\n", type);
         return false;
       }
       }
@@ -214,14 +165,15 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
                    compiler->parser.lexer.line);
         break;
       default:
-        compile_error(compiler, "unsupported type %d", node->token.type);
+        compile_error(compiler, "unsupported type %d\n", node->token.type);
         return false;
-        append_olo_u8_da(&compiler->bytecode.code, (olo_u8)symbol.slot);
-
-        return true;
       }
+      append_olo_u8_da(&compiler->bytecode.code, (olo_u8)symbol.slot);
+      return true;
+    } else {
+      compile_error(compiler, "undefined variable '%s'\n", var_name);
       return false;
     }
   }
-  return false;
+  return true;
 }

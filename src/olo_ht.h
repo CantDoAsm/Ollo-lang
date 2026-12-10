@@ -1,5 +1,5 @@
 // ollo language bulitin hash table
-// using the builting dynamic arrays and
+// using the builtin dynamic array and
 // special set/get functions this implementation
 // can be used for more than one type and is compile
 // time genrated. Similar idea to C++ templates

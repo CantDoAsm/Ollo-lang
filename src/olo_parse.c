@@ -94,6 +94,25 @@ static Node *parse_prefix(olo_Parser *parser) {
   if (match(parser, TK_IDENTIFIER)) {
     return make_node(ND_VARIABLE, token);
   }
+  if (token.type == TK_INT || token.type == TK_FLOAT) {
+    parse_advance(parser);
+    if (!consume(parser, TK_LPAREN)) {
+      return NULL;
+    }
+    Node *expression = parse_expression(parser, 0);
+    if (!expression || !consume(parser, TK_RPAREN)) {
+      free(expression);
+      return NULL;
+    }
+    Node *cast = make_node(ND_CAST, token);
+    if (!cast) {
+      free(expression);
+      return NULL;
+    }
+    cast->declared_type = token.type;
+    cast->lhs = expression;
+    return cast;
+  }
   if (match(parser, TK_LPAREN)) {
     Node *expression = parse_expression(parser, 0);
     if (!expression) {
@@ -114,6 +133,7 @@ static Node *parse_statement(olo_Parser *parser) {
     match(parser, TK_IDENTIFIER);
 
     if (match(parser, TK_COLON)) {
+      TokenType declared_type = peek(parser).type;
       if ((!match(parser, TK_INT) && !match(parser, TK_FLOAT)) ||
           !consume(parser, TK_EQ)) {
         return NULL;
@@ -129,6 +149,7 @@ static Node *parse_statement(olo_Parser *parser) {
         free(initializer);
         return NULL;
       }
+      declaration->declared_type = declared_type;
       declaration->lhs = initializer;
       return declaration;
     }

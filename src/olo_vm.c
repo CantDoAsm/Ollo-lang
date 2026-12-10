@@ -2,6 +2,7 @@
 #include "olo_bytecode.h"
 #include "olo_value.h"
 #include <stdbool.h>
+#include <math.h>
 #include <stdio.h>
 
 #define STACK_TRACE
@@ -32,17 +33,8 @@ static void print_str(olo_StringView sv) {
   printf("%.*s\n", (int)sv.len, sv.str);
 }
 
-static bool value_as_double(Value value, double *result) {
-  switch (value.type) {
-  case VT_INT:
-    *result = (double)value.as.integer;
-    return true;
-  case VT_DEC:
-    *result = value.as.decimal;
-    return true;
-  default:
-    return false;
-  }
+static bool is_numeric_value(Value value) {
+  return value.type == VT_INT || value.type == VT_DEC;
 }
 
 ExecResult run_vm(olo_VM *vm) {
@@ -77,38 +69,69 @@ ExecResult run_vm(olo_VM *vm) {
       print_str(value_pop(vm).as.sv);
       vm->ip++;
       break;
-    case OC_ADD: {
+    case OC_IADD: {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
-      vm->stack.count -= 2;
-      if (lhs.type == VT_DEC || rhs.type == VT_DEC) {
-        double lhs_number;
-        double rhs_number;
-        if (!value_as_double(lhs, &lhs_number) ||
-            !value_as_double(rhs, &rhs_number)) {
-          fprintf(stderr, "addition requires numeric operands\n");
-          return ER_RUNTIME_ERR;
-        }
-        value_push(vm, DEC_AS_VAL(lhs_number + rhs_number));
-      } else {
-        value_push(vm, NUM_AS_VAL(lhs.as.integer + rhs.as.integer));
+      if (lhs.type != VT_INT || rhs.type != VT_INT) {
+        fprintf(stderr, "integer addition requires integer operands\n");
+        return ER_RUNTIME_ERR;
       }
+      vm->stack.count -= 2;
+      value_push(vm, NUM_AS_VAL(lhs.as.integer + rhs.as.integer));
+      vm->ip++;
+      break;
+    }
+    case OC_FADD: {
+      Value rhs = vm->stack.items[vm->stack.count - 1];
+      Value lhs = vm->stack.items[vm->stack.count - 2];
+      if (lhs.type != VT_DEC || rhs.type != VT_DEC) {
+        fprintf(stderr, "float addition requires float operands\n");
+        return ER_RUNTIME_ERR;
+      }
+      vm->stack.count -= 2;
+      value_push(vm, DEC_AS_VAL(lhs.as.decimal + rhs.as.decimal));
+      vm->ip++;
+      break;
+    }
+    case OC_I2F: {
+      if (vm->stack.count == 0 ||
+          vm->stack.items[vm->stack.count - 1].type != VT_INT) {
+        fprintf(stderr, "integer-to-float conversion requires an integer\n");
+        return ER_RUNTIME_ERR;
+      }
+      Value value = value_pop(vm);
+      value_push(vm, DEC_AS_VAL((double)value.as.integer));
+      vm->ip++;
+      break;
+    }
+    case OC_F2I: {
+      if (vm->stack.count == 0 ||
+          vm->stack.items[vm->stack.count - 1].type != VT_DEC) {
+        fprintf(stderr, "float-to-integer conversion requires a float\n");
+        return ER_RUNTIME_ERR;
+      }
+      double number = vm->stack.items[vm->stack.count - 1].as.decimal;
+      double int64_upper_bound = -(double)INT64_MIN;
+      if (!isfinite(number) || number < (double)INT64_MIN ||
+          number >= int64_upper_bound) {
+        fprintf(stderr, "float-to-integer conversion is out of range\n");
+        return ER_RUNTIME_ERR;
+      }
+      (void)value_pop(vm);
+      value_push(vm, NUM_AS_VAL((olo_i64)number));
       vm->ip++;
       break;
     }
     case OC_SUB: {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
+      if (lhs.type != rhs.type || !is_numeric_value(lhs)) {
+        fprintf(stderr, "subtraction requires matching numeric operands\n");
+        return ER_RUNTIME_ERR;
+      }
       vm->stack.count -= 2;
-      if (lhs.type == VT_DEC || rhs.type == VT_DEC) {
-        double lhs_number;
-        double rhs_number;
-        if (!value_as_double(lhs, &lhs_number) ||
-            !value_as_double(rhs, &rhs_number)) {
-          fprintf(stderr, "subtraction requires numeric operands\n");
-          return ER_RUNTIME_ERR;
-        }
-        value_push(vm, DEC_AS_VAL(lhs_number - rhs_number));
+      if (lhs.type == VT_DEC) {
+        value_push(vm, DEC_AS_VAL(lhs.as.decimal - rhs.as.decimal));
       } else {
         value_push(vm, NUM_AS_VAL(lhs.as.integer - rhs.as.integer));
       }
@@ -118,16 +141,13 @@ ExecResult run_vm(olo_VM *vm) {
     case OC_MULT: {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
+      if (lhs.type != rhs.type || !is_numeric_value(lhs)) {
+        fprintf(stderr, "multiplication requires matching numeric operands\n");
+        return ER_RUNTIME_ERR;
+      }
       vm->stack.count -= 2;
-      if (lhs.type == VT_DEC || rhs.type == VT_DEC) {
-        double lhs_number;
-        double rhs_number;
-        if (!value_as_double(lhs, &lhs_number) ||
-            !value_as_double(rhs, &rhs_number)) {
-          fprintf(stderr, "multiplication requires numeric operands\n");
-          return ER_RUNTIME_ERR;
-        }
-        value_push(vm, DEC_AS_VAL(lhs_number * rhs_number));
+      if (lhs.type == VT_DEC) {
+        value_push(vm, DEC_AS_VAL(lhs.as.decimal * rhs.as.decimal));
       } else {
         value_push(vm, NUM_AS_VAL(lhs.as.integer * rhs.as.integer));
       }
@@ -137,6 +157,10 @@ ExecResult run_vm(olo_VM *vm) {
     case OC_IDIV: {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
+      if (lhs.type != VT_INT || rhs.type != VT_INT) {
+        fprintf(stderr, "integer division requires integer operands\n");
+        return ER_RUNTIME_ERR;
+      }
       if (rhs.as.integer == 0) {
         fprintf(stderr, "integer division by zero\n");
         return ER_RUNTIME_ERR;
@@ -150,20 +174,17 @@ ExecResult run_vm(olo_VM *vm) {
     case OC_FDIV: {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
-      double lhs_number;
-      double rhs_number;
-      if (!value_as_double(lhs, &lhs_number) ||
-          !value_as_double(rhs, &rhs_number)) {
-        fprintf(stderr, "floating division requires numeric operands\n");
+      if (lhs.type != VT_DEC || rhs.type != VT_DEC) {
+        fprintf(stderr, "floating division requires float operands\n");
         return ER_RUNTIME_ERR;
       }
-      if (rhs_number == 0.0) {
+      if (rhs.as.decimal == 0.0) {
         fprintf(stderr, "floating division by zero\n");
         return ER_RUNTIME_ERR;
       }
       vm->stack.count -= 2;
 
-      value_push(vm, DEC_AS_VAL(lhs_number / rhs_number));
+      value_push(vm, DEC_AS_VAL(lhs.as.decimal / rhs.as.decimal));
       vm->ip++;
       break;
     }
