@@ -1,15 +1,18 @@
 #include "olo_compile.h"
 #include "common.h"
 #include "olo_bytecode.h"
+#include "olo_ht.h"
 #include "olo_lexer.h"
 #include "olo_parse.h"
 #include "olo_value.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+GEN_HT_IMPL(Symbol, SymbolEntry, SymbolTable)
 bool init_compiler(olo_Compiler *compiler, const char *source) {
+  compiler->next_slot = 0;
   init_bytecode(&compiler->bytecode);
-  compiler->n_symbols = 0;
+  init_Symbol_table(&compiler->symbol_table);
   if (!init_parser(&compiler->parser, source)) {
     return false;
   }
@@ -17,6 +20,7 @@ bool init_compiler(olo_Compiler *compiler, const char *source) {
 }
 void deinit_compiler(olo_Compiler *compiler) {
   deinit_bytecode(&compiler->bytecode);
+  deinit_Symbol_table(&compiler->symbol_table);
   deinit_parser(&compiler->parser);
 }
 
@@ -24,7 +28,7 @@ static void compile_error(olo_Compiler *compiler, const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
   fprintf(stderr, "ollo: source.olo:%zu: ", compiler->parser.lexer.line);
-  fprintf(stderr, fmt, args);
+  vfprintf(stderr, fmt, args);
   va_end(args);
 }
 
@@ -41,12 +45,13 @@ static bool infer_print_type(olo_Compiler *compiler, Node *node,
   case ND_FLOAT:
     *type = VT_DEC;
     return true;
-  case ND_VARIABLE:
-    for (size_t i = 0; i < compiler->n_symbols; ++i) {
-      if (strcmp(compiler->symbols[i].name, node->token.value.string) == 0) {
-        *type = compiler->symbols[i].type;
-        return true;
-      }
+  case ND_VARIABLE:;
+    Symbol symbol;
+
+    if (Symbol_table_get(&compiler->symbol_table, node->token.value.string,
+                         &symbol)) {
+      *type = symbol.type;
+      return true;
     }
     return false;
 
@@ -135,28 +140,34 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     return true;
   case ND_VAR_DECL:;
     char *name = node->token.value.string;
-    if (compiler->n_symbols >=
-        sizeof(compiler->symbols) / sizeof(compiler->symbols[0])) {
-      // fprintf(stderr, "compile error: too many global variables\n");
-      compile_error(compiler, "too many global variables\n");
-      return false;
-    }
     if (!compile_node(compiler, node->lhs))
       return false;
     // variables are integer-type only for now. will add type checking and sema
     // later
     ValueType declared_type;
     if (!infer_print_type(compiler, node->lhs, &declared_type)) {
-        compile_error(compiler, "could not infer variable type\n");
-        return false;
+      compile_error(compiler, "could not infer variable type\n");
+      return false;
     }
-    compiler->symbols[compiler->n_symbols] =
-        (Symbol){name, compiler->n_symbols, declared_type};
-    compiler->n_symbols++;
-    add_opcode(&compiler->bytecode, OC_ISET_GLOBAL,
-               compiler->parser.lexer.line);
+
+    Symbol_table_set(&compiler->symbol_table, name,
+                     (Symbol){compiler->next_slot, declared_type});
+    compiler->next_slot++;
+    switch (declared_type) {
+    case VT_INT:
+      add_opcode(&compiler->bytecode, OC_ISET_GLOBAL,
+                 compiler->parser.lexer.line);
+      break;
+    case VT_DEC:
+      add_opcode(&compiler->bytecode, OC_FSET_GLOBAL,
+                 compiler->parser.lexer.line);
+      break;
+    default:
+      compile_error(compiler, "Unsupported variable type %d", declared_type);
+      return false;
+    }
     append_olo_u8_da(&compiler->bytecode.code,
-                     (olo_u8)(compiler->n_symbols - 1));
+                     (olo_u8)(compiler->next_slot - 1));
     return true;
   case ND_PRINT:
     for (Node *argument = node->lhs; argument != NULL;
@@ -182,6 +193,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       }
       default: {
         // TODO: report unsupported argument type
+        compile_error(compiler, "unsupported argument to print %d", type);
         return false;
       }
       }
@@ -190,17 +202,26 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     return true;
   case ND_VARIABLE:;
     const char *var_name = node->token.value.string;
-    for (size_t i = 0; i < compiler->n_symbols; ++i) {
-      if (strcmp(compiler->symbols[i].name, var_name) == 0) {
+    Symbol symbol;
+    if (Symbol_table_get(&compiler->symbol_table, var_name, &symbol)) {
+      switch (symbol.type) {
+      case VT_INT:
         add_opcode(&compiler->bytecode, OC_IGET_GLOBAL,
                    compiler->parser.lexer.line);
-        append_olo_u8_da(&compiler->bytecode.code,
-                         (olo_u8)compiler->symbols[i].slot);
+        break;
+      case VT_DEC:
+        add_opcode(&compiler->bytecode, OC_FGET_GLOBAL,
+                   compiler->parser.lexer.line);
+        break;
+      default:
+        compile_error(compiler, "unsupported type %d", node->token.type);
+        return false;
+        append_olo_u8_da(&compiler->bytecode.code, (olo_u8)symbol.slot);
+
         return true;
       }
+      return false;
     }
-    return false;
   }
-
   return false;
 }

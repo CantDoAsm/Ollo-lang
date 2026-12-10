@@ -35,6 +35,8 @@ typedef enum {
   OC_HIGHER_EQ,
   OC_IGET_GLOBAL,
   OC_ISET_GLOBAL,
+  OC_FSET_GLOBAL,
+  OC_FGET_GLOBAL,
   OC_JMP,
   OC_JZ,
   OC_JNZ,
@@ -67,5 +69,5 @@ size_t get_line(Lines *l, size_t offset);
 void add_opcode(Bytecode *b, OpCode opcode, size_t line);
 olo_i64 add_const(Bytecode *b, Value value);
 void emit_const(Bytecode *b, size_t index);
-void dump_bytecode( Bytecode *b);
+void dump_bytecode(Bytecode *b);
 #endif

@@ -23,7 +23,7 @@ static void parse_error(olo_Parser *parser, const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
   fprintf(stderr, "ollo: parse error on line %zu: ", parser->lexer.line);
-  fprintf(stderr, fmt, args);
+  vfprintf(stderr, fmt, args);
   va_end(args);
 }
 
