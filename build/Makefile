@@ -1,7 +1,7 @@
 # Compiler and flags
 CC = gcc
 CFLAGS=-Wall -Wextra -fsanitize=address,undefined -Wuse-after-free\
-										-Wstrict-prototypes
+										-Wstrict-prototypes -I../include
 LDFLAGS=-fsanitize=address,undefined
 
 TARGET = ollo
