@@ -13,6 +13,7 @@ typedef enum {
   OC_PRINTI,
   OC_PRINTD,
   OC_PRINTS,
+  OC_PRINTB,
   OC_EXIT,
   OC_CONST,
   OC_PUSH,
@@ -46,15 +47,14 @@ typedef enum {
   OC_RETURN
 } OpCode;
 typedef struct {
+  size_t offset;
   size_t number;
-  size_t occurances;
 } Line;
 GEN_DA_HEAD(olo_u8, OpCodeArray)
 GEN_DA_HEAD(Line, LineArray)
 GEN_DA_HEAD(Value, ValueArray)
 typedef struct {
   LineArray lines;
-  size_t last_line;
 } Lines;
 
 typedef struct {
@@ -65,12 +65,11 @@ typedef struct {
 } Bytecode;
 void init_bytecode(Bytecode *b);
 void deinit_bytecode(Bytecode *b);
-void add_line(Lines *l, size_t line);
-// get the line number of an op_code, returns 0 if not found, first line number
-// is one
+void add_line(Lines *l, size_t offset, size_t line);
+// Get the source line associated with a bytecode offset, or 0 if unavailable.
 size_t get_line(Lines *l, size_t offset);
 void add_opcode(Bytecode *b, OpCode opcode, size_t line);
 olo_i64 add_const(Bytecode *b, Value value);
-void emit_const(Bytecode *b, size_t index);
+void emit_const(Bytecode *b, size_t index, size_t line);
 void dump_bytecode(Bytecode *b);
 #endif

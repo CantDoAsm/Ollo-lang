@@ -6,10 +6,10 @@
 
 #ifndef HT_H
 #define HT_H
+#include "olo_error.h"
 #include "common.h"
 #include "olo_da.h"
 #include <stdbool.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #define FNV_OFFSET 14695981039346656037UL
@@ -20,7 +20,7 @@ static char *ht_strdup(const char *s) {
   size_t len = strlen(s) + 1;
   char *buf = (char *)malloc(len);
   if (!buf) {
-    fprintf(stderr, "ht_strdup: allocation failure\n");
+    olo_report_error(NULL, 0, "hash-table string allocation failed\n");
     return NULL;
   }
   memcpy(buf, s, len);

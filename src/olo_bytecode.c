@@ -19,8 +19,8 @@ void deinit_bytecode(Bytecode *b) {
   arena_free(&b->str_literals);
 }
 void add_opcode(Bytecode *b, OpCode opcode, size_t line) {
+  add_line(&b->lines, b->code.count, line);
   append_olo_u8_da(&b->code, opcode);
-  add_line(&b->lines, line);
 }
 olo_i64 add_const(Bytecode *b, Value value) {
   if (b->constants.count > MAX_CONSTANTS)
@@ -31,30 +31,26 @@ olo_i64 add_const(Bytecode *b, Value value) {
   return (olo_i64)index;
 }
 
-void emit_const(Bytecode *b, size_t index) {
+void emit_const(Bytecode *b, size_t index, size_t line) {
+  add_line(&b->lines, b->code.count, line);
   append_olo_u8_da(&b->code, OC_CONST); // the opcode itself
   for (size_t i = 0; i < OFFSET_SIZE; ++i) {
     append_olo_u8_da(&b->code, (uint8_t)((index >> (i * 8)) & 0xFF));
   }
 }
-void add_line(Lines *l, size_t line) {
-  if (line == l->last_line) {
-    l->lines.items[l->lines.count - 1].occurances++;
-  } else {
-    append_Line_da(&l->lines, (Line){.number = line, .occurances = 1});
-    l->last_line = line;
-  }
+void add_line(Lines *l, size_t offset, size_t line) {
+  append_Line_da(&l->lines, (Line){.offset = offset, .number = line});
 }
 
 size_t get_line(Lines *l, size_t offset) {
-  size_t seen = 0;
+  size_t line = 0;
   for (size_t i = 0; i < l->lines.count; ++i) {
-    seen += l->lines.items[i].occurances;
-    if (offset < seen) {
-      return l->lines.items->number;
+    if (l->lines.items[i].offset > offset) {
+      break;
     }
+    line = l->lines.items[i].number;
   }
-  return 0;
+  return line;
 }
 void dump_bytecode(Bytecode *b){
   for (size_t i = 0; i < b->code.count; ++i) {

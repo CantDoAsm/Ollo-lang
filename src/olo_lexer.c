@@ -10,6 +10,7 @@ static void advance_char(olo_Lexer *ls) { ls->current_char = fgetc(ls->fp); }
 
 bool init_lexer_state(olo_Lexer *ls, const char *path) {
   ls->line = 1;
+  ls->source_path = path;
   ls->fp = fopen(path, "r");
   if (!ls->fp) {
     return false;
@@ -226,6 +227,7 @@ Token next_token(olo_Lexer *ls) {
     advance_char(ls);
   }
 
+  size_t token_line = ls->line;
   Token token;
   if (ls->current_char == ';') {
     advance_char(ls);
@@ -341,6 +343,7 @@ Token next_token(olo_Lexer *ls) {
     }
   }
 
+  token.line = token_line;
   append_Token_da(&ls->tokens, token);
   return token;
 }

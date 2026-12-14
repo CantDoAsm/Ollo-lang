@@ -7,6 +7,7 @@
 typedef struct {
   Bytecode chunk;
   size_t ip;
+  const char *source_path;
   ValueArray stack;
   ValueArray globals;
 } olo_VM;

@@ -1,11 +1,21 @@
 #include "olo_sema.h"
+#include "olo_error.h"
 #include "olo_ht.h"
 #include "olo_value.h"
 #include <stdio.h>
+#include <stdarg.h>
 typedef struct {
   ValueType type;
 } SemaSymbol;
 GEN_HT(SemaSymbol, SemaSymbolEntry, SemaSymbolTable)
+
+static void sema_error(const char *source_path, size_t line,
+                       const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  olo_vreport_error(source_path, line, format, args);
+  va_end(args);
+}
 
 static bool is_numeric(ValueType type) {
   return type == VT_INT || type == VT_DEC;
@@ -19,12 +29,15 @@ static ValueType token_type_to_value_type(TokenType type) {
     return VT_DEC;
   case TK_SV:
     return VT_SV;
+  case TK_BOOL:
+    return VT_BOOLEAN;
   default:
     return VT_INVALID;
   }
 }
 
-static bool analyze_expression(Node *node, SemaSymbolTable *symbols) {
+static bool analyze_expression(Node *node, SemaSymbolTable *symbols,
+                               const char *source_path) {
   if (!node) {
     return false;
   }
@@ -36,14 +49,17 @@ static bool analyze_expression(Node *node, SemaSymbolTable *symbols) {
   case ND_FLOAT:
     node->resolved_type = VT_DEC;
     return true;
+  case ND_BOOL:
+    node->resolved_type = VT_BOOLEAN;
+    return true;
   case ND_SV:
     node->resolved_type = VT_SV;
     return true;
   case ND_VARIABLE: {
     SemaSymbol symbol;
     if (!SemaSymbol_table_get(symbols, node->token.value.string, &symbol)) {
-      fprintf(stderr, "ollo: undefined variable '%s'\n",
-              node->token.value.string);
+      sema_error(source_path, node->token.line, "undefined variable '%s'\n",
+                 node->token.value.string);
       return false;
     }
     node->resolved_type = symbol.type;
@@ -52,62 +68,113 @@ static bool analyze_expression(Node *node, SemaSymbolTable *symbols) {
   case ND_CAST: {
     ValueType target_type = token_type_to_value_type(node->declared_type);
     if (target_type == VT_INVALID || target_type == VT_SV) {
-      fprintf(stderr, "ollo: cast requires a numeric value and numeric type\n");
+      sema_error(source_path, node->token.line,
+                 "cast requires a numeric value and numeric type\n");
       return false;
     }
-    if (!analyze_expression(node->lhs, symbols)) {
+    if (!analyze_expression(node->lhs, symbols, source_path)) {
       return false;
     }
     if (!is_numeric(node->lhs->resolved_type)) {
-      fprintf(stderr, "ollo: cast requires a numeric value and numeric type\n");
+      sema_error(source_path, node->token.line,
+                 "cast requires a numeric value and numeric type\n");
       return false;
     }
     node->resolved_type = target_type;
     return true;
   }
-  case ND_BINARY: {
-    if (!analyze_expression(node->lhs, symbols) ||
-        !analyze_expression(node->rhs, symbols)) {
+  case ND_UNARY:
+    if (!analyze_expression(node->lhs, symbols, source_path)) {
       return false;
+    }
+    if (node->token.type != TK_NOT ||
+        node->lhs->resolved_type != VT_BOOLEAN) {
+      sema_error(source_path, node->token.line,
+                 "logical not requires a boolean operand\n");
+      return false;
+    }
+    node->resolved_type = VT_BOOLEAN;
+    return true;
+  case ND_BINARY: {
+    if (!analyze_expression(node->lhs, symbols, source_path) ||
+        !analyze_expression(node->rhs, symbols, source_path)) {
+      return false;
+    }
+    TokenType op = node->token.type;
+    if (op == TK_AND || op == TK_OR) {
+      if (node->lhs->resolved_type != VT_BOOLEAN ||
+          node->rhs->resolved_type != VT_BOOLEAN) {
+        sema_error(source_path, node->token.line,
+                   "logical operands must both be boolean\n");
+        return false;
+      }
+      node->resolved_type = VT_BOOLEAN;
+      return true;
+    }
+    if (op == TK_EQ_EQ || op == TK_NEQ) {
+      if (node->lhs->resolved_type != node->rhs->resolved_type ||
+          (!is_numeric(node->lhs->resolved_type) &&
+           node->lhs->resolved_type != VT_BOOLEAN)) {
+        sema_error(source_path, node->token.line,
+                   "equality operands must have the same numeric or "
+                   "boolean type\n");
+        return false;
+      }
+      node->resolved_type = VT_BOOLEAN;
+      return true;
+    }
+    if (op == TK_LESS || op == TK_HIGHER || op == TK_LESS_EQ ||
+        op == TK_HIGHER_EQ) {
+      if (!is_numeric(node->lhs->resolved_type) ||
+          node->lhs->resolved_type != node->rhs->resolved_type) {
+        sema_error(source_path, node->token.line,
+                   "comparison operands must have the same numeric type\n");
+        return false;
+      }
+      node->resolved_type = VT_BOOLEAN;
+      return true;
     }
     if (!is_numeric(node->lhs->resolved_type) ||
         node->lhs->resolved_type != node->rhs->resolved_type) {
-      fprintf(stderr,
-              "ollo: arithmetic operands must have the same numeric type; "
-              "use an explicit cast\n");
+      sema_error(source_path, node->token.line,
+                 "arithmetic operands must have the same numeric type; "
+                 "use an explicit cast\n");
       return false;
     }
     node->resolved_type = node->lhs->resolved_type;
     return true;
   }
   default:
-    fprintf(stderr, "ollo: expected an expression during semantic analysis\n");
+    sema_error(source_path, node->token.line,
+               "expected an expression during semantic analysis\n");
     return false;
   }
 }
 
-static bool analyze_statement(Node *node, SemaSymbolTable *symbols) {
+static bool analyze_statement(Node *node, SemaSymbolTable *symbols,
+                              const char *source_path) {
   switch (node->kind) {
   case ND_VAR_DECL: {
     ValueType declared_type = token_type_to_value_type(node->declared_type);
     if (declared_type == VT_INVALID) {
-      fprintf(stderr, "ollo: unsupported declared type\n");
+      sema_error(source_path, node->token.line, "unsupported declared type\n");
       return false;
     }
-    if (!analyze_expression(node->lhs, symbols)) {
+    if (!analyze_expression(node->lhs, symbols, source_path)) {
       return false;
     }
     if (node->lhs->resolved_type != declared_type) {
-      fprintf(stderr,
-              "ollo: initializer type does not match declared type for '%s'; "
-              "use an explicit cast\n",
-              node->token.value.string);
+      sema_error(source_path, node->token.line,
+                 "initializer type does not match declared type for '%s'; "
+                 "use an explicit cast\n",
+                 node->token.value.string);
       return false;
     }
     if (!SemaSymbol_table_set(symbols, node->token.value.string,
                               (SemaSymbol){.type = declared_type})) {
-      fprintf(stderr, "ollo: could not add semantic symbol '%s'\n",
-              node->token.value.string);
+      sema_error(source_path, node->token.line,
+                 "could not add semantic symbol '%s'\n",
+                 node->token.value.string);
       return false;
     }
     node->resolved_type = declared_type;
@@ -115,19 +182,19 @@ static bool analyze_statement(Node *node, SemaSymbolTable *symbols) {
   }
   case ND_PRINT:
     for (Node *argument = node->lhs; argument; argument = argument->next) {
-      if (!analyze_expression(argument, symbols)) {
+      if (!analyze_expression(argument, symbols, source_path)) {
         return false;
       }
     }
     return true;
   default:
-    return analyze_expression(node, symbols);
+    return analyze_expression(node, symbols, source_path);
   }
 }
 
-bool analyze_program(Node *program) {
+bool analyze_program(Node *program, const char *source_path) {
   if (!program || program->kind != ND_PROGRAM) {
-    fprintf(stderr, "ollo: semantic analysis expected a program\n");
+    sema_error(source_path, 0, "semantic analysis expected a program\n");
     return false;
   }
 
@@ -135,7 +202,7 @@ bool analyze_program(Node *program) {
   init_SemaSymbol_table(&symbols);
   bool success = true;
   for (Node *statement = program->lhs; statement; statement = statement->next) {
-    if (!analyze_statement(statement, &symbols)) {
+    if (!analyze_statement(statement, &symbols, source_path)) {
       success = false;
       break;
     }

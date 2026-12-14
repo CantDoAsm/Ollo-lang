@@ -23,8 +23,10 @@
 */
 typedef enum {
   ND_BINARY,
+  ND_UNARY,
   ND_INT,
   ND_FLOAT,
+  ND_BOOL,
   ND_SV, // string view
   ND_CAST,
   ND_VAR_DECL,
@@ -50,6 +52,7 @@ typedef struct {
   olo_Lexer lexer; // stores the current line number as well
   Token current;
   Node *head; // head of the AST
+  bool had_error;
 } olo_Parser;
 bool init_parser(olo_Parser *parser, const char *source);
 void deinit_parser(olo_Parser *parser);

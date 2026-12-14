@@ -77,6 +77,7 @@ typedef struct {
     olo_i64 integer;
     char *string; // heap allocated
   } value;
+  size_t line;
 } Token;
 
 GEN_DA_HEAD(Token, Tokens)
@@ -85,7 +86,8 @@ typedef struct {
   Tokens tokens;
   int current_char;
   FILE *fp;
-  size_t line; //TODO: store the file name for diagnostics
+  const char *source_path;
+  size_t line;
 } olo_Lexer;
 bool init_lexer_state(olo_Lexer *ls, const char *path);
 void deinit_lexer_state(olo_Lexer *ls);

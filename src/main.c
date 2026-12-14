@@ -1,4 +1,5 @@
 #include "olo_compile.h"
+#include "olo_error.h"
 #include "olo_sema.h"
 #include "olo_vm.h"
 #include <stdio.h>
@@ -9,13 +10,13 @@ int main(int argc, char **argv) {
   
   assert(sizeof(double) == 8 && "Architecture does not support 64-bit floats.");
   if (argc != 2) {
-    fprintf(stderr, "usage: ollo <source>\n");
+    olo_report_error(NULL, 0, "usage: ollo <source>\n");
     return 1;
   }
 
   olo_Compiler compiler;
   if (!init_compiler(&compiler, argv[1])) {
-    fprintf(stderr, "could not open source file: %s\n", argv[1]);
+    olo_report_error(argv[1], 0, "could not open or initialize source file\n");
     return 1;
   }
 
@@ -23,18 +24,18 @@ int main(int argc, char **argv) {
     deinit_compiler(&compiler);
     return 1;
   }
-  if (!analyze_program(compiler.parser.head)) {
+  if (!analyze_program(compiler.parser.head, argv[1])) {
     deinit_compiler(&compiler);
     return 1;
   }
   if (!compile_node(&compiler, compiler.parser.head)) {
-    fprintf(stderr, "could not compile program\n");
     deinit_compiler(&compiler);
     return 1;
   }
 
   olo_VM vm;
   init_vm(&vm);
+  vm.source_path = argv[1];
 
   deinit_bytecode(&vm.chunk);
   vm.chunk = compiler.bytecode;

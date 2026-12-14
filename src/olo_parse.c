@@ -1,4 +1,5 @@
 #include "olo_parse.h"
+#include "olo_error.h"
 #include "olo_lexer.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -20,10 +21,11 @@ static bool match(olo_Parser *parser, TokenType type) {
 }
 
 static void parse_error(olo_Parser *parser, const char *fmt, ...) {
+  parser->had_error = true;
   va_list args;
   va_start(args, fmt);
-  fprintf(stderr, "ollo: error on line %zu: ", parser->lexer.line);
-  vfprintf(stderr, fmt, args);
+  olo_vreport_error(parser->lexer.source_path, parser->current.line, fmt,
+                    args);
   va_end(args);
 }
 
@@ -32,8 +34,6 @@ static bool consume(olo_Parser *parser, TokenType type) {
     return true;
   }
 
-  // fprintf(stderr, "parse error: expected token %d, got %d\n", type,
-  //         peek(parser).type);
   parse_error(parser, "expected token %d, got %d instead\n", type,
               peek(parser).type);
   return false;
@@ -44,6 +44,7 @@ bool init_parser(olo_Parser *parser, const char *source) {
     return false;
   }
   parser->head = NULL;
+  parser->had_error = false;
   parse_advance(parser);
   return true;
 }
@@ -64,6 +65,18 @@ void deinit_parser(olo_Parser *parser) {
 }
 static olo_i32 precedence_for(TokenType type) {
   switch (type) {
+  case TK_OR:
+    return 1;
+  case TK_AND:
+    return 2;
+  case TK_EQ_EQ:
+  case TK_NEQ:
+    return 3;
+  case TK_LESS:
+  case TK_HIGHER:
+  case TK_LESS_EQ:
+  case TK_HIGHER_EQ:
+    return 4;
   case TK_ADD:
   case TK_SUB:
     return 10;
@@ -99,6 +112,22 @@ static Node *parse_expression_rest(olo_Parser *parser, Node *left,
                                    olo_i32 minimum_precedence);
 static Node *parse_prefix(olo_Parser *parser) {
   Token token = peek(parser);
+  if (match(parser, TK_TRUE) || match(parser, TK_FALSE)) {
+    return make_node(ND_BOOL, token);
+  }
+  if (match(parser, TK_NOT)) {
+    Node *operand = parse_expression(parser, 5);
+    if (!operand) {
+      return NULL;
+    }
+    Node *node = make_node(ND_UNARY, token);
+    if (!node) {
+      free(operand);
+      return NULL;
+    }
+    node->lhs = operand;
+    return node;
+  }
   if (match(parser, TK_INT_LIT)) {
     return make_node(ND_INT, token);
   }
@@ -151,7 +180,8 @@ static Node *parse_statement(olo_Parser *parser) {
 
     if (match(parser, TK_COLON)) {
       TokenType declared_type = peek(parser).type;
-      if ((!match(parser, TK_INT) && (!match(parser, TK_FLOAT)) && !match(parser, TK_SV)) ||
+      if ((!match(parser, TK_INT) && !match(parser, TK_FLOAT) &&
+           !match(parser, TK_SV) && !match(parser, TK_BOOL)) ||
           !consume(parser, TK_EQ)) {
         return NULL;
       }
@@ -241,6 +271,7 @@ static Node *parse_expression_rest(olo_Parser *parser, Node *left,
 
 bool parse_ast(olo_Parser *parser) {
   parser->head = NULL;
+  parser->had_error = false;
   Node *program = make_node(ND_PROGRAM, (Token){.type = TK_EOF});
   if (!program) {
     return false;
@@ -257,17 +288,15 @@ bool parse_ast(olo_Parser *parser) {
 
     Node *statement = parse_statement(parser);
     if (!statement) {
-
-      // printf(stderr, "parse error: expected a statement\n");
-      parse_error(parser, "expected a statement\n");
+      if (!parser->had_error) {
+        parse_error(parser, "expected a statement\n");
+      }
       return false;
     }
     *next_statement = statement;
     next_statement = &statement->next;
 
     if (parser->current.type != TK_NEWLINE && parser->current.type != TK_EOF) {
-      // fprintf(stderr, "parse error: expected a newline between
-      // statements\n");
       parse_error(parser, "expected a newline between statements\n");
       return false;
     }

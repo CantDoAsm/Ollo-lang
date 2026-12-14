@@ -1,9 +1,11 @@
 #include "olo_vm.h"
 #include "olo_bytecode.h"
+#include "olo_error.h"
 #include "olo_value.h"
 #include <stdbool.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdarg.h>
 
 //#define STACK_TRACE
 void init_vm(olo_VM *vm) {
@@ -33,8 +35,20 @@ static void print_str(olo_StringView sv) {
   printf("%.*s\n", (int)sv.len, sv.str);
 }
 
+static void print_bool(olo_u8 boolean) {
+  puts(boolean ? "true" : "false");
+}
+
 static bool is_numeric_value(Value value) {
   return value.type == VT_INT || value.type == VT_DEC;
+}
+
+static void vm_error(olo_VM *vm, const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  olo_vreport_error(vm->source_path, get_line(&vm->chunk.lines, vm->ip),
+                    format, args);
+  va_end(args);
 }
 
 ExecResult run_vm(olo_VM *vm) {
@@ -47,6 +61,12 @@ ExecResult run_vm(olo_VM *vm) {
 #endif
     OpCode current_opcode = (OpCode)vm->chunk.code.items[vm->ip];
     switch (current_opcode) {
+    case OC_TRUE:
+    case OC_FALSE:
+      value_push(vm, (Value){.type = VT_BOOLEAN,
+                             .as.boolean = current_opcode == OC_TRUE});
+      vm->ip++;
+      break;
     case OC_CONST: {
       size_t idx = read_offset(vm);
       value_push(vm, vm->chunk.constants.items[idx]);
@@ -69,11 +89,118 @@ ExecResult run_vm(olo_VM *vm) {
       print_str(value_pop(vm).as.sv);
       vm->ip++;
       break;
+    case OC_PRINTB: {
+      Value value = value_pop(vm);
+      if (value.type != VT_BOOLEAN) {
+        vm_error(vm, "boolean print requires a boolean value\n");
+        return ER_RUNTIME_ERR;
+      }
+      print_bool(value.as.boolean);
+      vm->ip++;
+      break;
+    }
+    case OC_NOT: {
+      if (vm->stack.count == 0 ||
+          vm->stack.items[vm->stack.count - 1].type != VT_BOOLEAN) {
+        vm_error(vm, "logical not requires a boolean value\n");
+        return ER_RUNTIME_ERR;
+      }
+      vm->stack.items[vm->stack.count - 1].as.boolean =
+          !vm->stack.items[vm->stack.count - 1].as.boolean;
+      vm->ip++;
+      break;
+    }
+    case OC_AND:
+    case OC_OR:
+    case OC_LESS:
+    case OC_HIGHER:
+    case OC_LESS_EQ:
+    case OC_HIGHER_EQ:
+    case OC_EQ:
+    case OC_NEQ: {
+      if (vm->stack.count < 2) {
+        vm_error(vm, "binary operation requires two values\n");
+        return ER_RUNTIME_ERR;
+      }
+      Value lhs = vm->stack.items[vm->stack.count - 2];
+      Value rhs = vm->stack.items[vm->stack.count - 1];
+      bool result;
+      if (current_opcode == OC_AND || current_opcode == OC_OR) {
+        if (lhs.type != VT_BOOLEAN || rhs.type != VT_BOOLEAN) {
+          vm_error(vm, "logical operation requires boolean values\n");
+          return ER_RUNTIME_ERR;
+        }
+        result = current_opcode == OC_AND
+                     ? lhs.as.boolean && rhs.as.boolean
+                     : lhs.as.boolean || rhs.as.boolean;
+      } else if (current_opcode == OC_EQ || current_opcode == OC_NEQ) {
+        if (lhs.type != rhs.type ||
+            (lhs.type != VT_INT && lhs.type != VT_DEC &&
+             lhs.type != VT_BOOLEAN)) {
+          vm_error(vm, "equality operation requires matching values\n");
+          return ER_RUNTIME_ERR;
+        }
+        if (lhs.type == VT_INT) {
+          result = lhs.as.integer == rhs.as.integer;
+        } else if (lhs.type == VT_DEC) {
+          result = lhs.as.decimal == rhs.as.decimal;
+        } else {
+          result = lhs.as.boolean == rhs.as.boolean;
+        }
+        if (current_opcode == OC_NEQ) {
+          result = !result;
+        }
+      } else {
+        if (lhs.type != rhs.type || !is_numeric_value(lhs)) {
+          vm_error(vm, "comparison requires matching numeric values\n");
+          return ER_RUNTIME_ERR;
+        }
+        if (lhs.type == VT_INT) {
+          switch (current_opcode) {
+          case OC_LESS:
+            result = lhs.as.integer < rhs.as.integer;
+            break;
+          case OC_HIGHER:
+            result = lhs.as.integer > rhs.as.integer;
+            break;
+          case OC_LESS_EQ:
+            result = lhs.as.integer <= rhs.as.integer;
+            break;
+          case OC_HIGHER_EQ:
+            result = lhs.as.integer >= rhs.as.integer;
+            break;
+          default:
+            return ER_RUNTIME_ERR;
+          }
+        } else {
+          switch (current_opcode) {
+          case OC_LESS:
+            result = lhs.as.decimal < rhs.as.decimal;
+            break;
+          case OC_HIGHER:
+            result = lhs.as.decimal > rhs.as.decimal;
+            break;
+          case OC_LESS_EQ:
+            result = lhs.as.decimal <= rhs.as.decimal;
+            break;
+          case OC_HIGHER_EQ:
+            result = lhs.as.decimal >= rhs.as.decimal;
+            break;
+          default:
+            return ER_RUNTIME_ERR;
+          }
+        }
+      }
+      vm->stack.count -= 2;
+      value_push(vm, (Value){.type = VT_BOOLEAN, .as.boolean = result});
+      vm->ip++;
+      break;
+    }
     case OC_IADD: {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       if (lhs.type != VT_INT || rhs.type != VT_INT) {
-        fprintf(stderr, "integer addition requires integer operands\n");
+        vm_error(vm, "integer addition requires integer operands\n");
         return ER_RUNTIME_ERR;
       }
       vm->stack.count -= 2;
@@ -85,7 +212,7 @@ ExecResult run_vm(olo_VM *vm) {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       if (lhs.type != VT_DEC || rhs.type != VT_DEC) {
-        fprintf(stderr, "float addition requires float operands\n");
+        vm_error(vm, "float addition requires float operands\n");
         return ER_RUNTIME_ERR;
       }
       vm->stack.count -= 2;
@@ -96,7 +223,7 @@ ExecResult run_vm(olo_VM *vm) {
     case OC_I2F: {
       if (vm->stack.count == 0 ||
           vm->stack.items[vm->stack.count - 1].type != VT_INT) {
-        fprintf(stderr, "integer-to-float conversion requires an integer\n");
+        vm_error(vm, "integer-to-float conversion requires an integer\n");
         return ER_RUNTIME_ERR;
       }
       Value value = value_pop(vm);
@@ -107,14 +234,14 @@ ExecResult run_vm(olo_VM *vm) {
     case OC_F2I: {
       if (vm->stack.count == 0 ||
           vm->stack.items[vm->stack.count - 1].type != VT_DEC) {
-        fprintf(stderr, "float-to-integer conversion requires a float\n");
+        vm_error(vm, "float-to-integer conversion requires a float\n");
         return ER_RUNTIME_ERR;
       }
       double number = vm->stack.items[vm->stack.count - 1].as.decimal;
       double int64_upper_bound = -(double)INT64_MIN;
       if (!isfinite(number) || number < (double)INT64_MIN ||
           number >= int64_upper_bound) {
-        fprintf(stderr, "float-to-integer conversion is out of range\n");
+        vm_error(vm, "float-to-integer conversion is out of range\n");
         return ER_RUNTIME_ERR;
       }
       (void)value_pop(vm);
@@ -126,7 +253,7 @@ ExecResult run_vm(olo_VM *vm) {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       if (lhs.type != rhs.type || !is_numeric_value(lhs)) {
-        fprintf(stderr, "subtraction requires matching numeric operands\n");
+        vm_error(vm, "subtraction requires matching numeric operands\n");
         return ER_RUNTIME_ERR;
       }
       vm->stack.count -= 2;
@@ -142,7 +269,7 @@ ExecResult run_vm(olo_VM *vm) {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       if (lhs.type != rhs.type || !is_numeric_value(lhs)) {
-        fprintf(stderr, "multiplication requires matching numeric operands\n");
+        vm_error(vm, "multiplication requires matching numeric operands\n");
         return ER_RUNTIME_ERR;
       }
       vm->stack.count -= 2;
@@ -158,11 +285,11 @@ ExecResult run_vm(olo_VM *vm) {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       if (lhs.type != VT_INT || rhs.type != VT_INT) {
-        fprintf(stderr, "integer division requires integer operands\n");
+        vm_error(vm, "integer division requires integer operands\n");
         return ER_RUNTIME_ERR;
       }
       if (rhs.as.integer == 0) {
-        fprintf(stderr, "integer division by zero\n");
+        vm_error(vm, "integer division by zero\n");
         return ER_RUNTIME_ERR;
       }
       vm->stack.count -= 2;
@@ -175,11 +302,11 @@ ExecResult run_vm(olo_VM *vm) {
       Value rhs = vm->stack.items[vm->stack.count - 1];
       Value lhs = vm->stack.items[vm->stack.count - 2];
       if (lhs.type != VT_DEC || rhs.type != VT_DEC) {
-        fprintf(stderr, "floating division requires float operands\n");
+        vm_error(vm, "floating division requires float operands\n");
         return ER_RUNTIME_ERR;
       }
       if (rhs.as.decimal == 0.0) {
-        fprintf(stderr, "floating division by zero\n");
+        vm_error(vm, "floating division by zero\n");
         return ER_RUNTIME_ERR;
       }
       vm->stack.count -= 2;
@@ -190,7 +317,7 @@ ExecResult run_vm(olo_VM *vm) {
     }
     case OC_SET_GLOBAL: {
       if (vm->ip + 1 >= vm->chunk.code.count || vm->stack.count == 0) {
-        fprintf(stderr, "invalid global store instruction\n");
+        vm_error(vm, "invalid global store instruction\n");
         return ER_RUNTIME_ERR;
       }
       size_t slot = vm->chunk.code.items[vm->ip + 1];
@@ -203,12 +330,12 @@ ExecResult run_vm(olo_VM *vm) {
     }
     case OC_GET_GLOBAL: {
       if (vm->ip + 1 >= vm->chunk.code.count) {
-        fprintf(stderr, "invalid global load instruction\n");
+        vm_error(vm, "invalid global load instruction\n");
         return ER_RUNTIME_ERR;
       }
       size_t slot = vm->chunk.code.items[vm->ip + 1];
       if (slot >= vm->globals.count) {
-        fprintf(stderr, "invalid global slot %zu\n", slot);
+        vm_error(vm, "invalid global slot %zu\n", slot);
         return ER_RUNTIME_ERR;
       }
       value_push(vm, vm->globals.items[slot]);
@@ -216,7 +343,7 @@ ExecResult run_vm(olo_VM *vm) {
       break;
     }
     default:
-      fprintf(stderr, "Illegal Instruction %d!\n", current_opcode);
+      vm_error(vm, "illegal instruction %d\n", current_opcode);
       return ER_RUNTIME_ERR;
     }
   }
