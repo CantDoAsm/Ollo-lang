@@ -5,7 +5,7 @@
 #include <math.h>
 #include <stdio.h>
 
-#define STACK_TRACE
+//#define STACK_TRACE
 void init_vm(olo_VM *vm) {
   vm->ip = 0;
   init_bytecode(&vm->chunk);
@@ -188,7 +188,7 @@ ExecResult run_vm(olo_VM *vm) {
       vm->ip++;
       break;
     }
-    case OC_ISET_GLOBAL: {
+    case OC_SET_GLOBAL: {
       if (vm->ip + 1 >= vm->chunk.code.count || vm->stack.count == 0) {
         fprintf(stderr, "invalid global store instruction\n");
         return ER_RUNTIME_ERR;
@@ -201,34 +201,7 @@ ExecResult run_vm(olo_VM *vm) {
       vm->ip += 2;
       break;
     }
-    case OC_IGET_GLOBAL: {
-      if (vm->ip + 1 >= vm->chunk.code.count) {
-        fprintf(stderr, "invalid global load instruction\n");
-        return ER_RUNTIME_ERR;
-      }
-      size_t slot = vm->chunk.code.items[vm->ip + 1];
-      if (slot >= vm->globals.count) {
-        fprintf(stderr, "invalid global slot %zu\n", slot);
-        return ER_RUNTIME_ERR;
-      }
-      value_push(vm, vm->globals.items[slot]);
-      vm->ip += 2;
-      break;
-    }
-    case OC_FSET_GLOBAL: {
-      if (vm->ip + 1 >= vm->chunk.code.count || vm->stack.count == 0) {
-        fprintf(stderr, "invalid global store instruction\n");
-        return ER_RUNTIME_ERR;
-      }
-      size_t slot = vm->chunk.code.items[vm->ip + 1];
-      while (vm->globals.count <= slot) {
-        append_Value_da(&vm->globals, (Value){.type = VT_NIL});
-      }
-      vm->globals.items[slot] = value_pop(vm);
-      vm->ip += 2;
-      break;
-    }
-    case OC_FGET_GLOBAL: {
+    case OC_GET_GLOBAL: {
       if (vm->ip + 1 >= vm->chunk.code.count) {
         fprintf(stderr, "invalid global load instruction\n");
         return ER_RUNTIME_ERR;
@@ -277,7 +250,7 @@ void dump_stack(const olo_VM *vm) {
     case VT_STR:
       printf("[str][%s]", current_value.as.string.items);
       break;
-    case VT_STR_VIEW:
+    case VT_SV:
       printf("[sv][%s]", current_value.as.sv.str);
       break;
     case VT_NIL:

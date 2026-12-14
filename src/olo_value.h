@@ -21,17 +21,17 @@
   (Value) { .type = VT_DEC, .as.decimal = num }
 #define CSTR_AS_VAL(cstr_ptr)                                                  \
   (Value) {                                                                    \
-    .type = VT_STR_VIEW,                                                       \
+    .type = VT_SV,                                                       \
     .as.sv = (olo_StringView){.str = (cstr_ptr), .len = strlen((cstr_ptr))},   \
   }
 GEN_DA_HEAD(olo_c8, olo_String)
 typedef struct {
-  char *str;
+  const char *str;
   size_t len;
 } olo_StringView;
 typedef enum {
   VT_STR,
-  VT_STR_VIEW,
+  VT_SV,
   VT_INT,
   VT_DEC,
   VT_BOOLEAN,

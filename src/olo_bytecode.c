@@ -10,11 +10,13 @@ void init_bytecode(Bytecode *b) {
   init_Value_da(&b->constants);
   init_Line_da(&b->lines.lines);
   init_olo_u8_da(&b->code);
+  b->str_literals = (Arena){0};
 }
 void deinit_bytecode(Bytecode *b) {
   deinit_Value_da(&b->constants);
   deinit_Line_da(&b->lines.lines);
   deinit_olo_u8_da(&b->code);
+  arena_free(&b->str_literals);
 }
 void add_opcode(Bytecode *b, OpCode opcode, size_t line) {
   append_olo_u8_da(&b->code, opcode);

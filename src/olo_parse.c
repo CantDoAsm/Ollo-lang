@@ -22,7 +22,7 @@ static bool match(olo_Parser *parser, TokenType type) {
 static void parse_error(olo_Parser *parser, const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
-  fprintf(stderr, "ollo: parse error on line %zu: ", parser->lexer.line);
+  fprintf(stderr, "ollo: error on line %zu: ", parser->lexer.line);
   vfprintf(stderr, fmt, args);
   va_end(args);
 }
@@ -47,7 +47,21 @@ bool init_parser(olo_Parser *parser, const char *source) {
   parse_advance(parser);
   return true;
 }
-void deinit_parser(olo_Parser *parser) { deinit_lexer_state(&parser->lexer); }
+static void free_node(Node *node) {
+  if (!node) {
+    return;
+  }
+  free_node(node->lhs);
+  free_node(node->rhs);
+  free_node(node->next);
+  free(node);
+}
+
+void deinit_parser(olo_Parser *parser) {
+  free_node(parser->head);
+  parser->head = NULL;
+  deinit_lexer_state(&parser->lexer);
+}
 static olo_i32 precedence_for(TokenType type) {
   switch (type) {
   case TK_ADD:
@@ -91,10 +105,13 @@ static Node *parse_prefix(olo_Parser *parser) {
   if (match(parser, TK_DEC_LIT)) {
     return make_node(ND_FLOAT, token);
   }
+  if (match(parser, TK_STR_LIT)){
+    return make_node(ND_SV, token); //TODO: every string is a string view for now
+  }
   if (match(parser, TK_IDENTIFIER)) {
     return make_node(ND_VARIABLE, token);
   }
-  if (token.type == TK_INT || token.type == TK_FLOAT) {
+  if (token.type == TK_INT || token.type == TK_FLOAT || token.type == TK_SV) {
     parse_advance(parser);
     if (!consume(parser, TK_LPAREN)) {
       return NULL;
@@ -134,7 +151,7 @@ static Node *parse_statement(olo_Parser *parser) {
 
     if (match(parser, TK_COLON)) {
       TokenType declared_type = peek(parser).type;
-      if ((!match(parser, TK_INT) && !match(parser, TK_FLOAT)) ||
+      if ((!match(parser, TK_INT) && (!match(parser, TK_FLOAT)) && !match(parser, TK_SV)) ||
           !consume(parser, TK_EQ)) {
         return NULL;
       }

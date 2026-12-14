@@ -14,7 +14,7 @@ bool init_compiler(olo_Compiler *compiler, const char *source) {
   init_bytecode(&compiler->bytecode);
   init_Symbol_table(&compiler->symbol_table);
   if (!init_parser(&compiler->parser, source)) {
-    fprintf(stderr,"could not initialise parser\n");
+    fprintf(stderr, "could not initialise parser\n");
     return false;
   }
   return true;
@@ -63,6 +63,17 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     }
     emit_const(&compiler->bytecode, (size_t)index);
     return true;
+  case ND_SV: {
+    char *literal = arena_strdup(
+        &compiler->bytecode.str_literals, node->token.value.string);
+    olo_i64 index = add_const(&compiler->bytecode, CSTR_AS_VAL(literal));
+    if (index < 0) {
+      compile_error(compiler, "too many constants\n");
+      return false;
+    }
+    emit_const(&compiler->bytecode, (size_t)index);
+    return true;
+  }
   case ND_CAST:
     if (!compile_node(compiler, node->lhs)) {
       return false;
@@ -110,14 +121,19 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     compiler->next_slot++;
     switch (declared_type) {
     case VT_INT:
-      add_opcode(&compiler->bytecode, OC_ISET_GLOBAL,
+      add_opcode(&compiler->bytecode, OC_SET_GLOBAL,
                  compiler->parser.lexer.line);
       break;
     case VT_DEC:
-      add_opcode(&compiler->bytecode, OC_FSET_GLOBAL,
+      add_opcode(&compiler->bytecode, OC_SET_GLOBAL,
+                 compiler->parser.lexer.line);
+      break;
+    case VT_SV:
+      add_opcode(&compiler->bytecode, OC_SET_GLOBAL,
                  compiler->parser.lexer.line);
       break;
     default:
+
       compile_error(compiler, "Unsupported variable type %d\n", declared_type);
       return false;
     }
@@ -142,8 +158,11 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
         opcode = OC_PRINTD;
         break;
       }
+      case VT_SV:{
+      opcode = OC_PRINTS;
+      break;
+     }
       default: {
-        // TODO: report unsupported argument type
         compile_error(compiler, "unsupported argument to print %d\n", type);
         return false;
       }
@@ -157,11 +176,15 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     if (Symbol_table_get(&compiler->symbol_table, var_name, &symbol)) {
       switch (symbol.type) {
       case VT_INT:
-        add_opcode(&compiler->bytecode, OC_IGET_GLOBAL,
+        add_opcode(&compiler->bytecode, OC_GET_GLOBAL,
                    compiler->parser.lexer.line);
         break;
       case VT_DEC:
-        add_opcode(&compiler->bytecode, OC_FGET_GLOBAL,
+        add_opcode(&compiler->bytecode, OC_GET_GLOBAL,
+                   compiler->parser.lexer.line);
+        break;
+       case VT_SV:
+        add_opcode(&compiler->bytecode, OC_GET_GLOBAL,
                    compiler->parser.lexer.line);
         break;
       default:

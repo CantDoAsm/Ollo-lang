@@ -1,14 +1,11 @@
 #include "olo_sema.h"
+#include "olo_ht.h"
+#include "olo_value.h"
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-typedef struct SemaSymbol SemaSymbol;
-struct SemaSymbol {
-  const char *name;
+typedef struct {
   ValueType type;
-  SemaSymbol *next;
-};
+} SemaSymbol;
+GEN_HT(SemaSymbol, SemaSymbolEntry, SemaSymbolTable)
 
 static bool is_numeric(ValueType type) {
   return type == VT_INT || type == VT_DEC;
@@ -20,23 +17,14 @@ static ValueType token_type_to_value_type(TokenType type) {
     return VT_INT;
   case TK_FLOAT:
     return VT_DEC;
+  case TK_SV:
+    return VT_SV;
   default:
     return VT_INVALID;
   }
 }
 
-static SemaSymbol *find_symbol(SemaSymbol *symbols, const char *name) {
-  for (SemaSymbol *symbol = symbols; symbol; symbol = symbol->next) {
-    if (strcmp(symbol->name, name) == 0) {
-      return symbol;
-    }
-  }
-  return NULL;
-}
-
-static bool analyze_expression(Node *node, SemaSymbol *symbols);
-
-static bool analyze_expression(Node *node, SemaSymbol *symbols) {
+static bool analyze_expression(Node *node, SemaSymbolTable *symbols) {
   if (!node) {
     return false;
   }
@@ -48,19 +36,22 @@ static bool analyze_expression(Node *node, SemaSymbol *symbols) {
   case ND_FLOAT:
     node->resolved_type = VT_DEC;
     return true;
+  case ND_SV:
+    node->resolved_type = VT_SV;
+    return true;
   case ND_VARIABLE: {
-    SemaSymbol *symbol = find_symbol(symbols, node->token.value.string);
-    if (!symbol) {
+    SemaSymbol symbol;
+    if (!SemaSymbol_table_get(symbols, node->token.value.string, &symbol)) {
       fprintf(stderr, "ollo: undefined variable '%s'\n",
               node->token.value.string);
       return false;
     }
-    node->resolved_type = symbol->type;
+    node->resolved_type = symbol.type;
     return true;
   }
   case ND_CAST: {
     ValueType target_type = token_type_to_value_type(node->declared_type);
-    if (target_type == VT_INVALID) {
+    if (target_type == VT_INVALID || target_type == VT_SV) {
       fprintf(stderr, "ollo: cast requires a numeric value and numeric type\n");
       return false;
     }
@@ -95,7 +86,7 @@ static bool analyze_expression(Node *node, SemaSymbol *symbols) {
   }
 }
 
-static bool analyze_statement(Node *node, SemaSymbol **symbols) {
+static bool analyze_statement(Node *node, SemaSymbolTable *symbols) {
   switch (node->kind) {
   case ND_VAR_DECL: {
     ValueType declared_type = token_type_to_value_type(node->declared_type);
@@ -103,7 +94,7 @@ static bool analyze_statement(Node *node, SemaSymbol **symbols) {
       fprintf(stderr, "ollo: unsupported declared type\n");
       return false;
     }
-    if (!analyze_expression(node->lhs, *symbols)) {
+    if (!analyze_expression(node->lhs, symbols)) {
       return false;
     }
     if (node->lhs->resolved_type != declared_type) {
@@ -113,27 +104,24 @@ static bool analyze_statement(Node *node, SemaSymbol **symbols) {
               node->token.value.string);
       return false;
     }
-    SemaSymbol *symbol = malloc(sizeof(*symbol));
-    if (!symbol) {
-      fprintf(stderr, "ollo: could not allocate semantic symbol\n");
+    if (!SemaSymbol_table_set(symbols, node->token.value.string,
+                              (SemaSymbol){.type = declared_type})) {
+      fprintf(stderr, "ollo: could not add semantic symbol '%s'\n",
+              node->token.value.string);
       return false;
     }
-    symbol->name = node->token.value.string;
-    symbol->type = declared_type;
-    symbol->next = *symbols;
-    *symbols = symbol;
     node->resolved_type = declared_type;
     return true;
   }
   case ND_PRINT:
     for (Node *argument = node->lhs; argument; argument = argument->next) {
-      if (!analyze_expression(argument, *symbols)) {
+      if (!analyze_expression(argument, symbols)) {
         return false;
       }
     }
     return true;
   default:
-    return analyze_expression(node, *symbols);
+    return analyze_expression(node, symbols);
   }
 }
 
@@ -143,7 +131,8 @@ bool analyze_program(Node *program) {
     return false;
   }
 
-  SemaSymbol *symbols = NULL;
+  SemaSymbolTable symbols = {0};
+  init_SemaSymbol_table(&symbols);
   bool success = true;
   for (Node *statement = program->lhs; statement; statement = statement->next) {
     if (!analyze_statement(statement, &symbols)) {
@@ -151,10 +140,6 @@ bool analyze_program(Node *program) {
       break;
     }
   }
-  while (symbols) {
-    SemaSymbol *next = symbols->next;
-    free(symbols);
-    symbols = next;
-  }
+  deinit_SemaSymbol_table(&symbols);
   return success;
 }

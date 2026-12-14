@@ -2,6 +2,7 @@
 #define BYTECODE_H
 #include "common.h"
 #include "olo_da.h"
+#include "arena.h"
 #include "olo_value.h"
 // how many bytes does a constant index take up in the bytecode?
 #define OFFSET_SIZE 3                                 // bytes
@@ -36,10 +37,8 @@ typedef enum {
   OC_NEG,
   OC_LESS_EQ,
   OC_HIGHER_EQ,
-  OC_IGET_GLOBAL,
-  OC_ISET_GLOBAL,
-  OC_FSET_GLOBAL,
-  OC_FGET_GLOBAL,
+  OC_GET_GLOBAL,
+  OC_SET_GLOBAL,
   OC_JMP,
   OC_JZ,
   OC_JNZ,
@@ -62,6 +61,7 @@ typedef struct {
   OpCodeArray code;
   Lines lines;
   ValueArray constants;
+  Arena str_literals;
 } Bytecode;
 void init_bytecode(Bytecode *b);
 void deinit_bytecode(Bytecode *b);

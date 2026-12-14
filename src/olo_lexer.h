@@ -15,7 +15,7 @@
 // {<code>}
 // control flow:
 // if <expression> <scope>
-// execute <scope> if expression evluates to true
+// execute <scope> if expression evaluates to true
 // (after if statement) else  <scope>
 // execute <scope> if previous if-statement expression is false
 // while <expression> <scope>
@@ -61,6 +61,7 @@ typedef enum {
   TK_INT,
   TK_FLOAT,
   TK_STR,
+  TK_SV,
   TK_BOOL,
   TK_RETURN,
 
@@ -84,7 +85,7 @@ typedef struct {
   Tokens tokens;
   int current_char;
   FILE *fp;
-  size_t line;
+  size_t line; //TODO: store the file name for diagnostics
 } olo_Lexer;
 bool init_lexer_state(olo_Lexer *ls, const char *path);
 void deinit_lexer_state(olo_Lexer *ls);

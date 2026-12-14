@@ -25,6 +25,7 @@ typedef enum {
   ND_BINARY,
   ND_INT,
   ND_FLOAT,
+  ND_SV, // string view
   ND_CAST,
   ND_VAR_DECL,
   ND_VARIABLE,

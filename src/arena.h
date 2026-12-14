@@ -85,7 +85,7 @@ void arena_rewind(Arena *a, Arena_Mark m);
 void arena_free(Arena *a);
 void arena_trim(Arena *a);
 
-#ifndef ARENA_DA_INIT_CAP
+#ifndef ARENA_DA_CAP
 #define ARENA_DA_INIT_CAP 256
 #endif // ARENA_DA_INIT_CAP
 
@@ -144,7 +144,6 @@ void arena_trim(Arena *a);
 #define arena_sb_append_null(a, sb) arena_da_append(a, sb, 0)
 
 #endif // ARENA_H_
-#define ARENA_IMPLEMENTATION
 #ifdef ARENA_IMPLEMENTATION
 
 #if ARENA_BACKEND == ARENA_BACKEND_LIBC_MALLOC

@@ -3,6 +3,8 @@
 #include "olo_vm.h"
 #include <stdio.h>
 #include <assert.h>
+#define ARENA_IMPLEMENTATION
+#include "arena.h"
 int main(int argc, char **argv) {
   
   assert(sizeof(double) == 8 && "Architecture does not support 64-bit floats.");
@@ -39,9 +41,6 @@ int main(int argc, char **argv) {
   compiler.bytecode = (Bytecode){0};
 
   ExecResult result = run_vm(&vm);
-  if (result == ER_NO_ERR) {
-    dump_stack(&vm);
-  }
 
   free_vm(&vm);
   deinit_compiler(&compiler);
