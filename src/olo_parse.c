@@ -245,6 +245,20 @@ static Node *parse_statement(olo_Parser *parser) {
       return declaration;
     }
 
+    if (match(parser, TK_EQ)) {
+      Node *value = parse_expression(parser, 0);
+      if (!value) {
+        return NULL;
+      }
+      Node *assignment = make_node(ND_ASSIGN, name);
+      if (!assignment) {
+        free_node(value);
+        return NULL;
+      }
+      assignment->lhs = value;
+      return assignment;
+    }
+
     Node *variable = make_node(ND_VARIABLE, name);
     if (!variable) {
       return NULL;

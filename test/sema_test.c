@@ -39,5 +39,9 @@ bool sema_test(void) {
                        "print(x)",
                        true) &&
            test_source("{\n x: int = 2\n}\nprint(x)", false) &&
-           test_source("{\n x: int = 1\n x: int = 2\n}", false);
+           test_source("{\n x: int = 1\n x: int = 2\n}", false) &&
+           test_source("x: int = 1\nx = x + 1", true) &&
+           test_source("x = 1", false) &&
+           test_source("x: int = 1\nx = 1.5", false) &&
+           test_source("x: int = 1\n{\n x: int = 2\n x = x + 1\n}", true);
 }

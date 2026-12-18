@@ -30,6 +30,7 @@ typedef enum {
   ND_SV, // string view
   ND_CAST,
   ND_VAR_DECL,
+  ND_ASSIGN,
   ND_VARIABLE,
   ND_BLOCK, // scopes
   ND_PROGRAM,

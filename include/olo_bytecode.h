@@ -45,7 +45,8 @@ typedef enum {
   OC_JNZ,
   OC_CALL,
   OC_RETURN,
-  OC_GET_LOCAL
+  OC_GET_LOCAL,
+  OC_SET_LOCAL
 } OpCode;
 typedef struct {
   size_t offset;

@@ -9,17 +9,21 @@
 bool pipeline_test(void) {
     FILE *file = fopen("pipeline_test.tmp", "w");
     if (!file) return false;
-    fputs("40 + 2\n"
-          "x: int = 1\n"
+    fputs("x: int = 1\n"
+          "x = x + 1\n"
           "{\n"
           "    x: int = 2\n"
+          "    x = x + 3\n"
           "    print(x)\n"
-          "    {\n"
+          "{\n"
           "        x: int = 3\n"
-          "        print(x)\n"
+          "        x = x + 4\n"
+          "    print(x)\n"
           "    }\n"
+          "    x = x + 1\n"
           "    print(x)\n"
           "}\n"
+          "x = x + 1\n"
           "print(x)\n",
           file);
     fclose(file);
@@ -42,7 +46,7 @@ bool pipeline_test(void) {
         compiler.bytecode = (Bytecode){0};
         passed = run_vm(&vm) == ER_NO_ERR &&
                  vm.globals.count == 1 &&
-                 vm.globals.items[0].as.integer == 1 &&
+                 vm.globals.items[0].as.integer == 3 &&
                  vm.stack.count == 0;
     }
 

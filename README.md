@@ -24,6 +24,17 @@ print(x)
 
 This prints `2` and then `1`.
 
+Variables can be updated with `=` after they have been declared. The assigned
+value must have the variable's declared type:
+
+```ollo
+count: int = 1
+count = count + 1
+print(count)
+```
+
+This prints `2`.
+
 ## Prerequisites
 
 Ollo is an entirely c99 standard codebase meaning you only need a c compiler

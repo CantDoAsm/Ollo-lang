@@ -336,6 +336,20 @@ ExecResult run_vm(olo_VM *vm) {
       vm->ip += 2;
       break;
     }
+    case OC_SET_LOCAL: {
+      if (vm->ip + 1 >= vm->chunk.code.count || vm->stack.count == 0) {
+        vm_error(vm, "invalid local store instruction\n");
+        return ER_RUNTIME_ERR;
+      }
+      size_t slot = vm->chunk.code.items[vm->ip + 1];
+      if (slot >= vm->stack.count - 1) {
+        vm_error(vm, "invalid local slot %zu\n", slot);
+        return ER_RUNTIME_ERR;
+      }
+      vm->stack.items[slot] = value_pop(vm);
+      vm->ip += 2;
+      break;
+    }
     case OC_GET_GLOBAL: {
       if (vm->ip + 1 >= vm->chunk.code.count) {
         vm_error(vm, "invalid global load instruction\n");

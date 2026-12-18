@@ -203,6 +203,26 @@ static bool analyze_statement(Node *node, SemaScope *scope,
     node->resolved_type = declared_type;
     return true;
   }
+  case ND_ASSIGN: {
+    SemaSymbol symbol;
+    if (!scope_get(scope, node->token.value.string, &symbol)) {
+      sema_error(source_path, node->token.line, "undefined variable '%s'\n",
+                 node->token.value.string);
+      return false;
+    }
+    if (!analyze_expression(node->lhs, scope, source_path)) {
+      return false;
+    }
+    if (node->lhs->resolved_type != symbol.type) {
+      sema_error(source_path, node->token.line,
+                 "assignment type does not match declared type for '%s'; "
+                 "use an explicit cast\n",
+                 node->token.value.string);
+      return false;
+    }
+    node->resolved_type = symbol.type;
+    return true;
+  }
   case ND_PRINT:
     for (Node *argument = node->lhs; argument; argument = argument->next) {
       if (!analyze_expression(argument, scope, source_path)) {

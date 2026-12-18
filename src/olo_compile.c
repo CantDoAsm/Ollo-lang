@@ -235,6 +235,22 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     append_olo_u8_da(&compiler->bytecode.code, (olo_u8)compiler->next_slot);
     compiler->next_slot++;
     return true;
+  case ND_ASSIGN: {
+    Symbol symbol;
+    const char *name = node->token.value.string;
+    if (!compiler_scope_get(compiler, name, &symbol)) {
+      compile_error(compiler, node, "undefined variable '%s'\n", name);
+      return false;
+    }
+    if (!compile_node(compiler, node->lhs)) {
+      return false;
+    }
+    add_opcode(&compiler->bytecode,
+               symbol.local ? OC_SET_LOCAL : OC_SET_GLOBAL,
+               node->token.line);
+    append_olo_u8_da(&compiler->bytecode.code, (olo_u8)symbol.slot);
+    return true;
+  }
   case ND_PRINT:
     for (Node *argument = node->lhs; argument != NULL;
          argument = argument->next) {

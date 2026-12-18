@@ -1,3 +1,7 @@
-x: boolean = 2
-priori: boolean = 2 + x == 4
-print(priori)
+x: int = 20
+x = x + 20
+{
+  x: int = 40
+  print(x)
+}
+print(x)
