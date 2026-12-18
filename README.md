@@ -8,6 +8,22 @@
 
 Ollo is: a C-like, interpreted programming language with static typing backed-in
 
+## Blocks and variables
+
+Variables declared inside a block are visible only in that block and its
+nested blocks. An inner declaration may shadow an outer variable:
+
+```ollo
+x: int = 1
+{
+    x: int = 2
+    print(x)
+}
+print(x)
+```
+
+This prints `2` and then `1`.
+
 ## Prerequisites
 
 Ollo is an entirely c99 standard codebase meaning you only need a c compiler

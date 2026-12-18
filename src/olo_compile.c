@@ -11,6 +11,8 @@
 GEN_HT_IMPL(Symbol, SymbolEntry, SymbolTable)
 bool init_compiler(olo_Compiler *compiler, const char *source) {
   compiler->next_slot = 0;
+  compiler->local_count = 0;
+  compiler->scope = NULL;
   init_bytecode(&compiler->bytecode);
   init_Symbol_table(&compiler->symbol_table);
   if (!init_parser(&compiler->parser, source)) {
@@ -33,6 +35,22 @@ static void compile_error(olo_Compiler *compiler, Node *node, const char *fmt,
   va_end(args);
 }
 
+static bool compiler_scope_get(olo_Compiler *compiler, const char *name,
+                               Symbol *symbol) {
+  for (CompilerScope *scope = compiler->scope; scope; scope = scope->parent) {
+    if (Symbol_table_get(&scope->symbols, name, symbol)) {
+      return true;
+    }
+  }
+  return Symbol_table_get(&compiler->symbol_table, name, symbol);
+}
+
+static bool node_produces_value(NodeKind kind) {
+  return kind == ND_BINARY || kind == ND_UNARY || kind == ND_INT ||
+         kind == ND_FLOAT || kind == ND_BOOL || kind == ND_SV ||
+         kind == ND_CAST || kind == ND_VARIABLE;
+}
+
 bool compile_node(olo_Compiler *compiler, Node *node) {
   if (node == NULL)
     return false;
@@ -43,8 +61,38 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       if (!compile_node(compiler, statement)) {
         return false;
       }
+      if (node_produces_value(statement->kind)) {
+        add_opcode(&compiler->bytecode, OC_POP, statement->token.line);
+      }
     }
     return true;
+  case ND_BLOCK: {
+    size_t local_base = compiler->local_count;
+    CompilerScope block_scope = {
+        .parent = compiler->scope};
+    init_Symbol_table(&block_scope.symbols);
+    compiler->scope = &block_scope;
+    bool success = true;
+    for (Node *statement = node->lhs; statement; statement = statement->next) {
+      if (!compile_node(compiler, statement)) {
+        success = false;
+        break;
+      }
+      if (node_produces_value(statement->kind)) {
+        add_opcode(&compiler->bytecode, OC_POP, statement->token.line);
+      }
+    }
+    if (success) {
+      size_t locals_to_pop = compiler->local_count - local_base;
+      for (size_t i = 0; i < locals_to_pop; ++i) {
+        add_opcode(&compiler->bytecode, OC_POP, node->token.line);
+      }
+    }
+    compiler->local_count = local_base;
+    compiler->scope = block_scope.parent;
+    deinit_Symbol_table(&block_scope.symbols);
+    return success;
+  }
   case ND_INT:;
     olo_i64 index =
         add_const(&compiler->bytecode, NUM_AS_VAL(node->token.value.integer));
@@ -157,34 +205,35 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       return false;
     }
 
-    Symbol_table_set(&compiler->symbol_table, name,
-                     (Symbol){compiler->next_slot, declared_type});
-    compiler->next_slot++;
-    switch (declared_type) {
-    case VT_INT:
-      add_opcode(&compiler->bytecode, OC_SET_GLOBAL,
-                 node->token.line);
-      break;
-    case VT_DEC:
-      add_opcode(&compiler->bytecode, OC_SET_GLOBAL,
-                 node->token.line);
-      break;
-    case VT_SV:
-      add_opcode(&compiler->bytecode, OC_SET_GLOBAL,
-                 node->token.line);
-      break;
-    case VT_BOOLEAN:
-      add_opcode(&compiler->bytecode, OC_SET_GLOBAL,
-                 node->token.line);
-      break;
-    default:
-
-      compile_error(compiler, node, "unsupported variable type %d\n",
-                    declared_type);
+    if (compiler->scope) {
+      if (compiler->local_count > UINT8_MAX) {
+        compile_error(compiler, node, "too many local variables\n");
+        return false;
+      }
+      if (!Symbol_table_set(&compiler->scope->symbols, name,
+                            (Symbol){compiler->local_count, declared_type,
+                                     true})) {
+        compile_error(compiler, node, "could not add local variable '%s'\n",
+                      name);
+        return false;
+      }
+      compiler->local_count++;
+      compiler->scope->local_count++;
+      return true;
+    }
+    if (compiler->next_slot > UINT8_MAX) {
+      compile_error(compiler, node, "too many global variables\n");
       return false;
     }
-    append_olo_u8_da(&compiler->bytecode.code,
-                     (olo_u8)(compiler->next_slot - 1));
+    if (!Symbol_table_set(&compiler->symbol_table, name,
+                          (Symbol){compiler->next_slot, declared_type, false})) {
+      compile_error(compiler, node, "could not add global variable '%s'\n",
+                    name);
+      return false;
+    }
+    add_opcode(&compiler->bytecode, OC_SET_GLOBAL, node->token.line);
+    append_olo_u8_da(&compiler->bytecode.code, (olo_u8)compiler->next_slot);
+    compiler->next_slot++;
     return true;
   case ND_PRINT:
     for (Node *argument = node->lhs; argument != NULL;
@@ -223,22 +272,26 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
   case ND_VARIABLE:;
     const char *var_name = node->token.value.string;
     Symbol symbol;
-    if (Symbol_table_get(&compiler->symbol_table, var_name, &symbol)) {
+    if (compiler_scope_get(compiler, var_name, &symbol)) {
       switch (symbol.type) {
       case VT_INT:
-        add_opcode(&compiler->bytecode, OC_GET_GLOBAL,
+        add_opcode(&compiler->bytecode,
+                   symbol.local ? OC_GET_LOCAL : OC_GET_GLOBAL,
                    node->token.line);
         break;
       case VT_DEC:
-        add_opcode(&compiler->bytecode, OC_GET_GLOBAL,
+        add_opcode(&compiler->bytecode,
+                   symbol.local ? OC_GET_LOCAL : OC_GET_GLOBAL,
                    node->token.line);
         break;
        case VT_SV:
-        add_opcode(&compiler->bytecode, OC_GET_GLOBAL,
+        add_opcode(&compiler->bytecode,
+                   symbol.local ? OC_GET_LOCAL : OC_GET_GLOBAL,
                    node->token.line);
         break;
       case VT_BOOLEAN:
-        add_opcode(&compiler->bytecode, OC_GET_GLOBAL,
+        add_opcode(&compiler->bytecode,
+                   symbol.local ? OC_GET_LOCAL : OC_GET_GLOBAL,
                    node->token.line);
         break;
       default:

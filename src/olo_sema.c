@@ -9,6 +9,12 @@ typedef struct {
 } SemaSymbol;
 GEN_HT(SemaSymbol, SemaSymbolEntry, SemaSymbolTable)
 
+typedef struct SemaScope SemaScope;
+struct SemaScope {
+  SemaSymbolTable symbols;
+  SemaScope *parent;
+};
+
 static void sema_error(const char *source_path, size_t line,
                        const char *format, ...) {
   va_list args;
@@ -36,7 +42,16 @@ static ValueType token_type_to_value_type(TokenType type) {
   }
 }
 
-static bool analyze_expression(Node *node, SemaSymbolTable *symbols,
+static bool scope_get(SemaScope *scope, const char *name, SemaSymbol *symbol) {
+  for (; scope; scope = scope->parent) {
+    if (SemaSymbol_table_get(&scope->symbols, name, symbol)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool analyze_expression(Node *node, SemaScope *scope,
                                const char *source_path) {
   if (!node) {
     return false;
@@ -57,7 +72,7 @@ static bool analyze_expression(Node *node, SemaSymbolTable *symbols,
     return true;
   case ND_VARIABLE: {
     SemaSymbol symbol;
-    if (!SemaSymbol_table_get(symbols, node->token.value.string, &symbol)) {
+    if (!scope_get(scope, node->token.value.string, &symbol)) {
       sema_error(source_path, node->token.line, "undefined variable '%s'\n",
                  node->token.value.string);
       return false;
@@ -72,7 +87,7 @@ static bool analyze_expression(Node *node, SemaSymbolTable *symbols,
                  "cast requires a numeric value and numeric type\n");
       return false;
     }
-    if (!analyze_expression(node->lhs, symbols, source_path)) {
+    if (!analyze_expression(node->lhs, scope, source_path)) {
       return false;
     }
     if (!is_numeric(node->lhs->resolved_type)) {
@@ -84,7 +99,7 @@ static bool analyze_expression(Node *node, SemaSymbolTable *symbols,
     return true;
   }
   case ND_UNARY:
-    if (!analyze_expression(node->lhs, symbols, source_path)) {
+    if (!analyze_expression(node->lhs, scope, source_path)) {
       return false;
     }
     if (node->token.type != TK_NOT ||
@@ -96,8 +111,8 @@ static bool analyze_expression(Node *node, SemaSymbolTable *symbols,
     node->resolved_type = VT_BOOLEAN;
     return true;
   case ND_BINARY: {
-    if (!analyze_expression(node->lhs, symbols, source_path) ||
-        !analyze_expression(node->rhs, symbols, source_path)) {
+    if (!analyze_expression(node->lhs, scope, source_path) ||
+        !analyze_expression(node->rhs, scope, source_path)) {
       return false;
     }
     TokenType op = node->token.type;
@@ -151,7 +166,7 @@ static bool analyze_expression(Node *node, SemaSymbolTable *symbols,
   }
 }
 
-static bool analyze_statement(Node *node, SemaSymbolTable *symbols,
+static bool analyze_statement(Node *node, SemaScope *scope,
                               const char *source_path) {
   switch (node->kind) {
   case ND_VAR_DECL: {
@@ -160,7 +175,7 @@ static bool analyze_statement(Node *node, SemaSymbolTable *symbols,
       sema_error(source_path, node->token.line, "unsupported declared type\n");
       return false;
     }
-    if (!analyze_expression(node->lhs, symbols, source_path)) {
+    if (!analyze_expression(node->lhs, scope, source_path)) {
       return false;
     }
     if (node->lhs->resolved_type != declared_type) {
@@ -170,7 +185,15 @@ static bool analyze_statement(Node *node, SemaSymbolTable *symbols,
                  node->token.value.string);
       return false;
     }
-    if (!SemaSymbol_table_set(symbols, node->token.value.string,
+    SemaSymbol existing;
+    if (SemaSymbol_table_get(&scope->symbols, node->token.value.string,
+                             &existing)) {
+      sema_error(source_path, node->token.line,
+                 "variable '%s' is already declared in this scope\n",
+                 node->token.value.string);
+      return false;
+    }
+    if (!SemaSymbol_table_set(&scope->symbols, node->token.value.string,
                               (SemaSymbol){.type = declared_type})) {
       sema_error(source_path, node->token.line,
                  "could not add semantic symbol '%s'\n",
@@ -182,13 +205,26 @@ static bool analyze_statement(Node *node, SemaSymbolTable *symbols,
   }
   case ND_PRINT:
     for (Node *argument = node->lhs; argument; argument = argument->next) {
-      if (!analyze_expression(argument, symbols, source_path)) {
+      if (!analyze_expression(argument, scope, source_path)) {
         return false;
       }
     }
     return true;
+  case ND_BLOCK: {
+    SemaScope block_scope = {.parent = scope};
+    init_SemaSymbol_table(&block_scope.symbols);
+    bool success = true;
+    for (Node *statement = node->lhs; statement; statement = statement->next) {
+      if (!analyze_statement(statement, &block_scope, source_path)) {
+        success = false;
+        break;
+      }
+    }
+    deinit_SemaSymbol_table(&block_scope.symbols);
+    return success;
+  }
   default:
-    return analyze_expression(node, symbols, source_path);
+    return analyze_expression(node, scope, source_path);
   }
 }
 
@@ -198,15 +234,15 @@ bool analyze_program(Node *program, const char *source_path) {
     return false;
   }
 
-  SemaSymbolTable symbols = {0};
-  init_SemaSymbol_table(&symbols);
+  SemaScope root_scope = {0};
+  init_SemaSymbol_table(&root_scope.symbols);
   bool success = true;
   for (Node *statement = program->lhs; statement; statement = statement->next) {
-    if (!analyze_statement(statement, &symbols, source_path)) {
+    if (!analyze_statement(statement, &root_scope, source_path)) {
       success = false;
       break;
     }
   }
-  deinit_SemaSymbol_table(&symbols);
+  deinit_SemaSymbol_table(&root_scope.symbols);
   return success;
 }

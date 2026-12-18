@@ -24,8 +24,7 @@ static void parse_error(olo_Parser *parser, const char *fmt, ...) {
   parser->had_error = true;
   va_list args;
   va_start(args, fmt);
-  olo_vreport_error(parser->lexer.source_path, parser->current.line, fmt,
-                    args);
+  olo_vreport_error(parser->lexer.source_path, parser->current.line, fmt, args);
   va_end(args);
 }
 
@@ -43,6 +42,8 @@ bool init_parser(olo_Parser *parser, const char *source) {
   if (!init_lexer_state(&parser->lexer, source)) {
     return false;
   }
+  parser->scope_depth = 0;
+  parser->local_count = 0;
   parser->head = NULL;
   parser->had_error = false;
   parse_advance(parser);
@@ -134,8 +135,9 @@ static Node *parse_prefix(olo_Parser *parser) {
   if (match(parser, TK_DEC_LIT)) {
     return make_node(ND_FLOAT, token);
   }
-  if (match(parser, TK_STR_LIT)){
-    return make_node(ND_SV, token); //TODO: every string is a string view for now
+  if (match(parser, TK_STR_LIT)) {
+    return make_node(ND_SV,
+                     token); // TODO: every string is a string view for now
   }
   if (match(parser, TK_IDENTIFIER)) {
     return make_node(ND_VARIABLE, token);
@@ -173,8 +175,50 @@ static Node *parse_prefix(olo_Parser *parser) {
   }
   return NULL;
 }
+static Node *parse_statement(olo_Parser *parser);
+static Node *parse_block(olo_Parser *parser) {
+  parser->scope_depth++;
+  Node *block = make_node(ND_BLOCK, peek(parser));
+  if (!block) {
+    parser->scope_depth--;
+    return NULL;
+  }
+  Node **next_statement = &block->lhs;
+  while (peek(parser).type == TK_NEWLINE) {
+    parse_advance(parser);
+  }
+  while (peek(parser).type != TK_RBRACE && peek(parser).type != TK_EOF) {
+    Node *statement = parse_statement(parser);
+    if (!statement) {
+      free_node(block);
+      parser->scope_depth--;
+      return NULL;
+    }
+    *next_statement = statement;
+    next_statement = &statement->next;
+    if (peek(parser).type == TK_NEWLINE) {
+      do {
+        parse_advance(parser);
+      } while (peek(parser).type == TK_NEWLINE);
+    } else if (peek(parser).type != TK_RBRACE &&
+               peek(parser).type != TK_EOF) {
+      parse_error(parser, "expected a newline between statements\n");
+      free_node(block);
+      parser->scope_depth--;
+      return NULL;
+    }
+  }
+  if (!consume(parser, TK_RBRACE)) {
+    free_node(block);
+    parser->scope_depth--;
+    return NULL;
+  }
+  parser->scope_depth--;
+  return block;
+}
 static Node *parse_statement(olo_Parser *parser) {
-  if (peek(parser).type == TK_IDENTIFIER) {
+  TokenType statement_type = peek(parser).type;
+  if (statement_type == TK_IDENTIFIER) {
     Token name = peek(parser);
     match(parser, TK_IDENTIFIER);
 
@@ -235,8 +279,13 @@ static Node *parse_statement(olo_Parser *parser) {
     if (!consume(parser, TK_RPAREN)) {
       return NULL;
     }
-
     return print_node;
+  }
+  if (statement_type == TK_LBRACE) {
+    if (!consume(parser, TK_LBRACE)) {
+      return NULL;
+    }
+    return parse_block(parser);
   }
 
   return parse_expression(parser, 0);
@@ -270,6 +319,7 @@ static Node *parse_expression_rest(olo_Parser *parser, Node *left,
 }
 
 bool parse_ast(olo_Parser *parser) {
+  free_node(parser->head);
   parser->head = NULL;
   parser->had_error = false;
   Node *program = make_node(ND_PROGRAM, (Token){.type = TK_EOF});
@@ -291,6 +341,7 @@ bool parse_ast(olo_Parser *parser) {
       if (!parser->had_error) {
         parse_error(parser, "expected a statement\n");
       }
+      free_node(program);
       return false;
     }
     *next_statement = statement;
@@ -298,6 +349,7 @@ bool parse_ast(olo_Parser *parser) {
 
     if (parser->current.type != TK_NEWLINE && parser->current.type != TK_EOF) {
       parse_error(parser, "expected a newline between statements\n");
+      free_node(program);
       return false;
     }
   }

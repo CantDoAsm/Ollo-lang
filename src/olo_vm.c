@@ -99,6 +99,14 @@ ExecResult run_vm(olo_VM *vm) {
       vm->ip++;
       break;
     }
+    case OC_POP:
+      if (vm->stack.count == 0) {
+        vm_error(vm, "stack underflow while leaving a block\n");
+        return ER_RUNTIME_ERR;
+      }
+      (void)value_pop(vm);
+      vm->ip++;
+      break;
     case OC_NOT: {
       if (vm->stack.count == 0 ||
           vm->stack.items[vm->stack.count - 1].type != VT_BOOLEAN) {
@@ -339,6 +347,20 @@ ExecResult run_vm(olo_VM *vm) {
         return ER_RUNTIME_ERR;
       }
       value_push(vm, vm->globals.items[slot]);
+      vm->ip += 2;
+      break;
+    }
+    case OC_GET_LOCAL: {
+      if (vm->ip + 1 >= vm->chunk.code.count) {
+        vm_error(vm, "invalid local load instruction\n");
+        return ER_RUNTIME_ERR;
+      }
+      size_t slot = vm->chunk.code.items[vm->ip + 1];
+      if (slot >= vm->stack.count) {
+        vm_error(vm, "invalid local slot %zu\n", slot);
+        return ER_RUNTIME_ERR;
+      }
+      value_push(vm, vm->stack.items[slot]);
       vm->ip += 2;
       break;
     }

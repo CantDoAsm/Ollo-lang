@@ -27,5 +27,17 @@ static bool test_source(const char *source, bool should_pass) {
 
 bool sema_test(void) {
     return test_source("x: int = 1 + 2", true) &&
-           test_source("x: int = 1.5", false);
+           test_source("x: int = 1.5", false) &&
+           test_source("x: int = 1\n"
+                       "{\n x: int = 2\n print(x)\n}\n"
+                       "print(x)",
+                       true) &&
+           test_source("x: int = 1\n"
+                       "{\n x: int = 2\n"
+                       " {\n  x: int = 3\n  print(x)\n }\n"
+                       " print(x)\n}\n"
+                       "print(x)",
+                       true) &&
+           test_source("{\n x: int = 2\n}\nprint(x)", false) &&
+           test_source("{\n x: int = 1\n x: int = 2\n}", false);
 }
