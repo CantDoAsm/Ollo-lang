@@ -241,6 +241,16 @@ static bool analyze_statement(Node *node, SemaScope *scope,
     }
     return true;
   }
+  case ND_WHILE: {
+    if (!analyze_expression(node->rhs, scope, source_path)){
+      return false;
+    }
+    if(node->rhs->resolved_type != VT_BOOLEAN){
+      sema_error(source_path, node->token.line,"while condition must be boolean\n");
+      return false;
+    }
+    return analyze_statement(node->lhs, scope, source_path);
+  }
   case ND_PRINT:
     for (Node *argument = node->lhs; argument; argument = argument->next) {
       if (!analyze_expression(argument, scope, source_path)) {

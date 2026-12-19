@@ -34,6 +34,7 @@ typedef enum {
   ND_VARIABLE,
   ND_BLOCK, // scopes
   ND_IF,
+  ND_WHILE, //loops
   ND_PROGRAM,
   ND_PRINT,
 } NodeKind;

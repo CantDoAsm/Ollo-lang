@@ -1,6 +1,15 @@
-is_raining: boolean = true
-if is_raining {
-    print("Bring an umbrella!")
-} else {
-    print("No need for an umbrella")
+a: int = 1
+b: int = 2
+c: int = 3
+n: int = 10000000
+
+while n > 0 {
+    a = a + b
+    b = b + c
+    c = c + a
+    n = n - 1
 }
+
+print(a)
+print(b)
+print(c) ; runtime averages 1.45s

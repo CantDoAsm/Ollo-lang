@@ -35,8 +35,7 @@ static void compile_error(olo_Compiler *compiler, Node *node, const char *fmt,
   va_end(args);
 }
 
-static size_t emit_jump(olo_Compiler *compiler, OpCode opcode,
-                        size_t line) {
+static size_t emit_jump(olo_Compiler *compiler, OpCode opcode, size_t line) {
   size_t operand_offset = compiler->bytecode.code.count;
   add_opcode(&compiler->bytecode, opcode, line);
   for (size_t i = 0; i < OFFSET_SIZE; ++i) {
@@ -370,6 +369,23 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       patch_jump(compiler, else_jump, compiler->bytecode.code.count);
     }
 
+    return true;
+  }
+  case ND_WHILE: {
+    size_t loop_start = compiler->bytecode.code.count;
+
+    if (!compile_node(compiler, node->rhs)) { // condition
+      return false;
+    }
+    size_t exit_jump = emit_jump(compiler, OC_JZ, node->token.line);
+
+    if (!compile_node(compiler, node->lhs)) { // body
+      return false;
+    }
+
+    size_t loop_back = emit_jump(compiler, OC_JMP, node->token.line);
+    patch_jump(compiler, loop_back, loop_start);
+    patch_jump(compiler, exit_jump, compiler->bytecode.code.count);
     return true;
   }
   default:

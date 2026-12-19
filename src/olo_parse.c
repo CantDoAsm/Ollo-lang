@@ -296,6 +296,7 @@ static Node *parse_ident(olo_Parser *parser){
     }
     return parse_expression_rest(parser, variable, 0);
 }
+
 static Node *parse_if_statement(olo_Parser *parser){
   Node *if_node = make_node(ND_IF, peek(parser));
   if(!if_node) {
@@ -333,6 +334,33 @@ err: {
     return NULL;
 }
 }
+static Node *parse_while_loop(olo_Parser *parser){
+    Node *while_node = make_node(ND_WHILE, peek(parser));
+  if(!while_node) {
+    return NULL;
+  }
+  parse_advance(parser);
+    while_node->rhs = parse_expression(parser, 0);
+  if(!while_node->rhs){
+    goto err;
+  }
+  if(peek(parser).type != TK_LBRACE){
+    parse_error(parser, "expected '{' after loop condition\n");
+    goto err;
+  }
+  if(!consume(parser, TK_LBRACE)){
+    goto err;
+  }
+  while_node->lhs = parse_block(parser);
+  if(!while_node->lhs){
+    goto err;
+  }
+  return while_node;
+err: {
+    free_node(while_node);
+    return NULL;
+}
+}
 static Node *parse_statement(olo_Parser *parser) {
   TokenType statement_type = peek(parser).type;
   switch (statement_type) {
@@ -347,6 +375,8 @@ static Node *parse_statement(olo_Parser *parser) {
   return parse_block(parser);
   case TK_IF:
     return parse_if_statement(parser);
+  case TK_WHILE:
+    return parse_while_loop(parser);
   default:
   return parse_expression(parser, 0);
   }
