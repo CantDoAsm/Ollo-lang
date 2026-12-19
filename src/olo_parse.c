@@ -3,6 +3,7 @@
 #include "olo_lexer.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 GEN_DA_IMPL(NodePtr, NodeList)
 
 static void parse_advance(olo_Parser *parser) {
@@ -56,6 +57,7 @@ static void free_node(Node *node) {
   free_node(node->lhs);
   free_node(node->rhs);
   free_node(node->next);
+  free_node(node->else_branch);
   free(node);
 }
 
@@ -200,8 +202,7 @@ static Node *parse_block(olo_Parser *parser) {
       do {
         parse_advance(parser);
       } while (peek(parser).type == TK_NEWLINE);
-    } else if (peek(parser).type != TK_RBRACE &&
-               peek(parser).type != TK_EOF) {
+    } else if (peek(parser).type != TK_EOF) {
       parse_error(parser, "expected a newline between statements\n");
       free_node(block);
       parser->scope_depth--;
@@ -216,10 +217,40 @@ static Node *parse_block(olo_Parser *parser) {
   parser->scope_depth--;
   return block;
 }
-static Node *parse_statement(olo_Parser *parser) {
-  TokenType statement_type = peek(parser).type;
-  if (statement_type == TK_IDENTIFIER) {
-    Token name = peek(parser);
+static Node *parse_print(olo_Parser *parser){
+Token print_token = peek(parser);
+
+    if (!consume(parser, TK_PRINT) || !consume(parser, TK_LPAREN)) {
+      return NULL;
+    }
+
+    Node *print_node = make_node(ND_PRINT, print_token);
+    if (!print_node) {
+      return NULL;
+    }
+
+    Node **next_argument = &print_node->lhs;
+
+    if (peek(parser).type != TK_RPAREN) {
+      do {
+        Node *expr = parse_expression(parser, 0);
+        if (!expr) {
+          return NULL;
+        }
+
+        *next_argument = expr;
+        next_argument = &expr->next;
+      } while (match(parser, TK_COMMA));
+    }
+
+    if (!consume(parser, TK_RPAREN)) {
+      return NULL;
+    }
+    return print_node;
+}
+
+static Node *parse_ident(olo_Parser *parser){
+  Token name = peek(parser);
     match(parser, TK_IDENTIFIER);
 
     if (match(parser, TK_COLON)) {
@@ -264,45 +295,61 @@ static Node *parse_statement(olo_Parser *parser) {
       return NULL;
     }
     return parse_expression_rest(parser, variable, 0);
-  } else if (peek(parser).type == TK_PRINT) {
-    Token print_token = peek(parser);
-
-    if (!consume(parser, TK_PRINT) || !consume(parser, TK_LPAREN)) {
-      return NULL;
-    }
-
-    Node *print_node = make_node(ND_PRINT, print_token);
-    if (!print_node) {
-      return NULL;
-    }
-
-    Node **next_argument = &print_node->lhs;
-
-    if (peek(parser).type != TK_RPAREN) {
-      do {
-        Node *expr = parse_expression(parser, 0);
-        if (!expr) {
-          return NULL;
-        }
-
-        *next_argument = expr;
-        next_argument = &expr->next;
-      } while (match(parser, TK_COMMA));
-    }
-
-    if (!consume(parser, TK_RPAREN)) {
-      return NULL;
-    }
-    return print_node;
+}
+static Node *parse_if_statement(olo_Parser *parser){
+  Node *if_node = make_node(ND_IF, peek(parser));
+  if(!if_node) {
+    return NULL;
   }
-  if (statement_type == TK_LBRACE) {
-    if (!consume(parser, TK_LBRACE)) {
-      return NULL;
-    }
-    return parse_block(parser);
+  parse_advance(parser);
+  if_node->rhs = parse_expression(parser, 0);
+  if(!if_node->rhs){
+    goto err;
   }
-
+  if(peek(parser).type != TK_LBRACE){
+    parse_error(parser, "expected '{' after if condition\n");
+    goto err;
+  }
+  if(!consume(parser, TK_LBRACE)){
+    goto err;
+  }
+  if_node->lhs = parse_block(parser);
+  if(!if_node->lhs){
+    goto err;
+  }
+  
+  if(match(parser, TK_ELSE)){
+    if(!consume(parser, TK_LBRACE)){
+      goto err;
+    }
+    if_node->else_branch = parse_block(parser);
+    if(!if_node->else_branch){
+      goto err;
+    }
+  }
+  return if_node;
+err: {
+    free_node(if_node);
+    return NULL;
+}
+}
+static Node *parse_statement(olo_Parser *parser) {
+  TokenType statement_type = peek(parser).type;
+  switch (statement_type) {
+    case TK_IDENTIFIER:
+    return parse_ident(parser);
+  case TK_PRINT:
+    return parse_print(parser);
+  case TK_LBRACE:
+  if (!consume(parser, TK_LBRACE)){
+    return NULL;
+  }
+  return parse_block(parser);
+  case TK_IF:
+    return parse_if_statement(parser);
+  default:
   return parse_expression(parser, 0);
+  }
 }
 static Node *parse_expression(olo_Parser *parser, olo_i32 minimum_precedence) {
   Node *left = parse_prefix(parser);

@@ -20,7 +20,7 @@ static char *ht_strdup(const char *s) {
   size_t len = strlen(s) + 1;
   char *buf = (char *)malloc(len);
   if (!buf) {
-    olo_report_error(NULL, 0, "hash-table string allocation failed\n");
+    //olo_report_error(NULL, 0, "hash-table string allocation failed\n");
     return NULL;
   }
   memcpy(buf, s, len);

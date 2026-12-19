@@ -23,5 +23,11 @@ $(TARGET): $(OBJS)
 clean:
 	rm -f $(OBJS) $(TARGET)
 
+release:
+	$(MAKE) CFLAGS="-march=native -Ofast -flto -I../include" 
+test:
+	$(MAKE) -C ../test/build clean all
+	../test/build/test
+
 # Phony targets
-.PHONY: all clean
+.PHONY: release all clean test

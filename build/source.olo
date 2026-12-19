@@ -1,7 +1,6 @@
-x: int = 20
-x = x + 20
-{
-  x: int = 40
-  print(x)
+is_raining: boolean = true
+if is_raining {
+    print("Bring an umbrella!")
+} else {
+    print("No need for an umbrella")
 }
-print(x)

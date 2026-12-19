@@ -223,6 +223,24 @@ static bool analyze_statement(Node *node, SemaScope *scope,
     node->resolved_type = symbol.type;
     return true;
   }
+  case ND_IF: {
+    if (!analyze_expression(node->rhs, scope, source_path)) {
+      return false;
+    }
+    if (node->rhs->resolved_type != VT_BOOLEAN) {
+      sema_error(source_path, node->token.line,
+                 "if condition must be boolean\n");
+      return false;
+    }
+    if (!analyze_statement(node->lhs, scope, source_path)) {
+      return false;
+    }
+    if (node->else_branch &&
+        !analyze_statement(node->else_branch, scope, source_path)) {
+      return false;
+    }
+    return true;
+  }
   case ND_PRINT:
     for (Node *argument = node->lhs; argument; argument = argument->next) {
       if (!analyze_expression(argument, scope, source_path)) {

@@ -1,3 +1,4 @@
+# Compiler and flags
 CC = gcc
 CFLAGS = -std=c11 -Wall -Wextra -fsanitize=address,undefined -Wuse-after-free -Wundef -Wstrict-prototypes -I../../include -I..
 LDFLAGS = -fsanitize=address,undefined

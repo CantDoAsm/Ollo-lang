@@ -35,6 +35,24 @@ static void compile_error(olo_Compiler *compiler, Node *node, const char *fmt,
   va_end(args);
 }
 
+static size_t emit_jump(olo_Compiler *compiler, OpCode opcode,
+                        size_t line) {
+  size_t operand_offset = compiler->bytecode.code.count;
+  add_opcode(&compiler->bytecode, opcode, line);
+  for (size_t i = 0; i < OFFSET_SIZE; ++i) {
+    append_olo_u8_da(&compiler->bytecode.code, 0);
+  }
+  return operand_offset;
+}
+
+static void patch_jump(olo_Compiler *compiler, size_t operand_offset,
+                       size_t target) {
+  for (size_t i = 0; i < OFFSET_SIZE; ++i) {
+    compiler->bytecode.code.items[operand_offset + 1 + i] =
+        (olo_u8)((target >> (i * 8)) & 0xFF);
+  }
+}
+
 static bool compiler_scope_get(olo_Compiler *compiler, const char *name,
                                Symbol *symbol) {
   for (CompilerScope *scope = compiler->scope; scope; scope = scope->parent) {
@@ -68,8 +86,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     return true;
   case ND_BLOCK: {
     size_t local_base = compiler->local_count;
-    CompilerScope block_scope = {
-        .parent = compiler->scope};
+    CompilerScope block_scope = {.parent = compiler->scope};
     init_Symbol_table(&block_scope.symbols);
     compiler->scope = &block_scope;
     bool success = true;
@@ -93,7 +110,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     deinit_Symbol_table(&block_scope.symbols);
     return success;
   }
-  case ND_INT:;
+  case ND_INT: {
     olo_i64 index =
         add_const(&compiler->bytecode, NUM_AS_VAL(node->token.value.integer));
     if (index < 0) {
@@ -111,14 +128,16 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     }
     emit_const(&compiler->bytecode, (size_t)index, node->token.line);
     return true;
-  case ND_BOOL:
+  }
+  case ND_BOOL: {
     add_opcode(&compiler->bytecode,
                node->token.type == TK_TRUE ? OC_TRUE : OC_FALSE,
                node->token.line);
     return true;
+  }
   case ND_SV: {
-    char *literal = arena_strdup(
-        &compiler->bytecode.str_literals, node->token.value.string);
+    char *literal = arena_strdup(&compiler->bytecode.str_literals,
+                                 node->token.value.string);
     olo_i64 index = add_const(&compiler->bytecode, CSTR_AS_VAL(literal));
     if (index < 0) {
       compile_error(compiler, node, "too many constants\n");
@@ -127,7 +146,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     emit_const(&compiler->bytecode, (size_t)index, node->token.line);
     return true;
   }
-  case ND_CAST:
+  case ND_CAST: {
     if (!compile_node(compiler, node->lhs)) {
       return false;
     }
@@ -137,7 +156,8 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
                  node->token.line);
     }
     return true;
-  case ND_UNARY:
+  }
+  case ND_UNARY: {
     if (!compile_node(compiler, node->lhs)) {
       return false;
     }
@@ -148,7 +168,8 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     }
     add_opcode(&compiler->bytecode, OC_NOT, node->token.line);
     return true;
-  case ND_BINARY:
+  }
+  case ND_BINARY: {
     if (!compile_node(compiler, node->lhs) ||
         !compile_node(compiler, node->rhs)) {
       return false;
@@ -198,7 +219,8 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     }
     add_opcode(&compiler->bytecode, opcode, node->token.line);
     return true;
-  case ND_VAR_DECL:;
+  }
+  case ND_VAR_DECL: {
     char *name = node->token.value.string;
     ValueType declared_type = node->resolved_type;
     if (!compile_node(compiler, node->lhs)) {
@@ -210,9 +232,9 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
         compile_error(compiler, node, "too many local variables\n");
         return false;
       }
-      if (!Symbol_table_set(&compiler->scope->symbols, name,
-                            (Symbol){compiler->local_count, declared_type,
-                                     true})) {
+      if (!Symbol_table_set(
+              &compiler->scope->symbols, name,
+              (Symbol){compiler->local_count, declared_type, true})) {
         compile_error(compiler, node, "could not add local variable '%s'\n",
                       name);
         return false;
@@ -225,8 +247,9 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       compile_error(compiler, node, "too many global variables\n");
       return false;
     }
-    if (!Symbol_table_set(&compiler->symbol_table, name,
-                          (Symbol){compiler->next_slot, declared_type, false})) {
+    if (!Symbol_table_set(
+            &compiler->symbol_table, name,
+            (Symbol){compiler->next_slot, declared_type, false})) {
       compile_error(compiler, node, "could not add global variable '%s'\n",
                     name);
       return false;
@@ -235,6 +258,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     append_olo_u8_da(&compiler->bytecode.code, (olo_u8)compiler->next_slot);
     compiler->next_slot++;
     return true;
+  }
   case ND_ASSIGN: {
     Symbol symbol;
     const char *name = node->token.value.string;
@@ -245,13 +269,12 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     if (!compile_node(compiler, node->lhs)) {
       return false;
     }
-    add_opcode(&compiler->bytecode,
-               symbol.local ? OC_SET_LOCAL : OC_SET_GLOBAL,
+    add_opcode(&compiler->bytecode, symbol.local ? OC_SET_LOCAL : OC_SET_GLOBAL,
                node->token.line);
     append_olo_u8_da(&compiler->bytecode.code, (olo_u8)symbol.slot);
     return true;
   }
-  case ND_PRINT:
+  case ND_PRINT: {
     for (Node *argument = node->lhs; argument != NULL;
          argument = argument->next) {
       ValueType type;
@@ -269,10 +292,10 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
         opcode = OC_PRINTD;
         break;
       }
-      case VT_SV:{
-      opcode = OC_PRINTS;
-      break;
-     }
+      case VT_SV: {
+        opcode = OC_PRINTS;
+        break;
+      }
       case VT_BOOLEAN:
         opcode = OC_PRINTB;
         break;
@@ -285,7 +308,8 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       add_opcode(&compiler->bytecode, opcode, argument->token.line);
     }
     return true;
-  case ND_VARIABLE:;
+  }
+  case ND_VARIABLE: {
     const char *var_name = node->token.value.string;
     Symbol symbol;
     if (compiler_scope_get(compiler, var_name, &symbol)) {
@@ -300,7 +324,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
                    symbol.local ? OC_GET_LOCAL : OC_GET_GLOBAL,
                    node->token.line);
         break;
-       case VT_SV:
+      case VT_SV:
         add_opcode(&compiler->bytecode,
                    symbol.local ? OC_GET_LOCAL : OC_GET_GLOBAL,
                    node->token.line);
@@ -322,5 +346,34 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       return false;
     }
   }
-  return true;
+  case ND_IF: {
+    if (!compile_node(compiler, node->rhs)) {
+      return false;
+    }
+
+    size_t else_jump = emit_jump(compiler, OC_JZ, node->token.line);
+
+    if (!compile_node(compiler, node->lhs)) {
+      return false;
+    }
+
+    size_t end_jump = 0;
+    if (node->else_branch) {
+      end_jump = emit_jump(compiler, OC_JMP, node->token.line);
+      patch_jump(compiler, else_jump, compiler->bytecode.code.count);
+
+      if (!compile_node(compiler, node->else_branch)) {
+        return false;
+      }
+      patch_jump(compiler, end_jump, compiler->bytecode.code.count);
+    } else {
+      patch_jump(compiler, else_jump, compiler->bytecode.code.count);
+    }
+
+    return true;
+  }
+  default:
+    compile_error(compiler, node, "unsupported node kind %d\n", node->kind);
+    return false;
+  }
 }

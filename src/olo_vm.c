@@ -323,6 +323,43 @@ ExecResult run_vm(olo_VM *vm) {
       vm->ip++;
       break;
     }
+    case OC_JMP: {
+      if (vm->ip + 1 >= vm->chunk.code.count) {
+        vm_error(vm, "invalid jump instruction\n");
+        return ER_RUNTIME_ERR;
+      }
+      size_t target = read_offset(vm);
+      if (target > vm->chunk.code.count) {
+        vm_error(vm, "invalid jump target\n");
+        return ER_RUNTIME_ERR;
+      }
+      vm->ip = target;
+      break;
+    }
+    case OC_JZ:
+    case OC_JNZ: {
+      if (vm->ip + 1 >= vm->chunk.code.count || vm->stack.count == 0) {
+        vm_error(vm, "invalid conditional jump instruction\n");
+        return ER_RUNTIME_ERR;
+      }
+      size_t target = read_offset(vm);
+      if (target > vm->chunk.code.count) {
+        vm_error(vm, "invalid jump target\n");
+        return ER_RUNTIME_ERR;
+      }
+      Value condition = value_pop(vm);
+      if (condition.type != VT_BOOLEAN) {
+        vm_error(vm, "conditional jump requires a boolean value\n");
+        return ER_RUNTIME_ERR;
+      }
+      bool should_jump = current_opcode == OC_JZ
+                             ? condition.as.boolean == false
+                             : condition.as.boolean == true;
+      if (should_jump) {
+        vm->ip = target;
+      }
+      break;
+    }
     case OC_SET_GLOBAL: {
       if (vm->ip + 1 >= vm->chunk.code.count || vm->stack.count == 0) {
         vm_error(vm, "invalid global store instruction\n");

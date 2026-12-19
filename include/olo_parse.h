@@ -33,6 +33,7 @@ typedef enum {
   ND_ASSIGN,
   ND_VARIABLE,
   ND_BLOCK, // scopes
+  ND_IF,
   ND_PROGRAM,
   ND_PRINT,
 } NodeKind;
@@ -46,6 +47,7 @@ struct Node {
   Node *lhs;
   Node *rhs;
   Node *next;
+  Node *else_branch;
 };
 typedef Node *NodePtr;
 GEN_DA_HEAD(NodePtr, NodeList)

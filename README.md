@@ -8,7 +8,16 @@
 
 Ollo is: a C-like, interpreted programming language with static typing backed-in
 
-## Blocks and variables
+## Quickstart
+
+```ollo
+git clone https://github.com/CantDoAsm/Ollo
+cd Ollo/build
+make release
+./ollo source.olo
+```
+
+## Overview
 
 Variables declared inside a block are visible only in that block and its
 nested blocks. An inner declaration may shadow an outer variable:
@@ -35,13 +44,25 @@ print(count)
 
 This prints `2`.
 
+`If` statements execute a block based on a boolean condition
+
+```ollo
+is_raining: boolean = true
+if is_raining {
+    print("Bring an umbrella!")
+} else {
+    print("No need for an umbrella")
+}
+```
+
+this prints "Bring an umbrella!"
+
 ## Prerequisites
 
-Ollo is an entirely c99 standard codebase meaning you only need a c compiler
-to compile all source files into one, for example:
+Ollo is an entirely `C99` standard codebase. Although testing uses POSIX `clock_gettime` function. You can build the project using the Makefile in the build directory.
 
 ```Bourne shell
-cd src
-gcc *.c -o ollo
-./ollo <file>
+cd build
+make -j<num_cores>
+./ollo source.olo
 ```
