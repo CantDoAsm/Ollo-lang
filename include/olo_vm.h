@@ -3,6 +3,10 @@
 #include "olo_bytecode.h"
 #include "olo_da.h"
 
+typedef struct {
+  size_t return_ip;
+  size_t base; // stack index of this call's first argument and local slot 0
+} CallFrame;
 
 typedef struct {
   Bytecode chunk;
@@ -10,6 +14,9 @@ typedef struct {
   const char *source_path;
   ValueArray stack;
   ValueArray globals;
+  CallFrame *frames;
+  size_t frame_count;
+  size_t frame_capacity;
 } olo_VM;
 
 // ER stands for 'Execution Error'.

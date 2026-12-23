@@ -57,6 +57,23 @@ if is_raining {
 
 this prints "Bring an umbrella!"
 
+`while` loops execute a block while a condition is true
+
+```ollo
+n: int = 5
+while n > 0 {
+    print(n)
+    n = n - 1
+}
+```
+
+this prints
+5
+4
+3
+2
+1
+
 ## Prerequisites
 
 Ollo is an entirely `C99` standard codebase. Although testing uses POSIX `clock_gettime` function. You can build the project using the Makefile in the build directory.

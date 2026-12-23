@@ -3,6 +3,6 @@
 
 #include "olo_parse.h"
 
-/* Checks types and annotates expressions; mixed types require explicit casts. */
+/* Checks types, function declarations/calls, and annotates expressions. */
 bool analyze_program(Node *program, const char *source_path);
 #endif

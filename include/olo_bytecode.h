@@ -43,8 +43,8 @@ typedef enum {
   OC_JMP,
   OC_JZ,
   OC_JNZ,
-  OC_CALL,
-  OC_RETURN,
+  OC_CALL,   // 3-byte absolute target followed by a 1-byte argument count
+  OC_RETURN, // returns the top value to the caller
   OC_GET_LOCAL,
   OC_SET_LOCAL
 } OpCode;

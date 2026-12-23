@@ -8,11 +8,15 @@
 #include "olo_value.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 GEN_HT_IMPL(Symbol, SymbolEntry, SymbolTable)
 bool init_compiler(olo_Compiler *compiler, const char *source) {
   compiler->next_slot = 0;
   compiler->local_count = 0;
   compiler->scope = NULL;
+  compiler->call_fixups = NULL;
+  compiler->call_fixup_count = 0;
+  compiler->call_fixup_capacity = 0;
   init_bytecode(&compiler->bytecode);
   init_Symbol_table(&compiler->symbol_table);
   if (!init_parser(&compiler->parser, source)) {
@@ -23,6 +27,7 @@ bool init_compiler(olo_Compiler *compiler, const char *source) {
 void deinit_compiler(olo_Compiler *compiler) {
   deinit_bytecode(&compiler->bytecode);
   deinit_Symbol_table(&compiler->symbol_table);
+  free(compiler->call_fixups);
   deinit_parser(&compiler->parser);
 }
 
@@ -52,6 +57,33 @@ static void patch_jump(olo_Compiler *compiler, size_t operand_offset,
   }
 }
 
+static void patch_offset(olo_Compiler *compiler, size_t operand_offset,
+                         size_t target) {
+  for (size_t i = 0; i < OFFSET_SIZE; ++i) {
+    compiler->bytecode.code.items[operand_offset + i] =
+        (olo_u8)((target >> (i * 8)) & 0xFF);
+  }
+}
+
+static bool add_call_fixup(olo_Compiler *compiler, size_t operand_offset,
+                           const char *name, Node *node) {
+  if (compiler->call_fixup_count == compiler->call_fixup_capacity) {
+    size_t capacity =
+        compiler->call_fixup_capacity ? compiler->call_fixup_capacity * 2 : 8;
+    FunctionCallFixup *fixups =
+        realloc(compiler->call_fixups, capacity * sizeof(*fixups));
+    if (!fixups) {
+      compile_error(compiler, node, "could not allocate function call fixup\n");
+      return false;
+    }
+    compiler->call_fixups = fixups;
+    compiler->call_fixup_capacity = capacity;
+  }
+  compiler->call_fixups[compiler->call_fixup_count++] =
+      (FunctionCallFixup){operand_offset, name, node};
+  return true;
+}
+
 static bool compiler_scope_get(olo_Compiler *compiler, const char *name,
                                Symbol *symbol) {
   for (CompilerScope *scope = compiler->scope; scope; scope = scope->parent) {
@@ -65,7 +97,22 @@ static bool compiler_scope_get(olo_Compiler *compiler, const char *name,
 static bool node_produces_value(NodeKind kind) {
   return kind == ND_BINARY || kind == ND_UNARY || kind == ND_INT ||
          kind == ND_FLOAT || kind == ND_BOOL || kind == ND_SV ||
-         kind == ND_CAST || kind == ND_VARIABLE;
+         kind == ND_CAST || kind == ND_VARIABLE || kind == ND_FN_CALL;
+}
+
+static ValueType compiler_type_from_token(TokenType type) {
+  switch (type) {
+  case TK_INT:
+    return VT_INT;
+  case TK_FLOAT:
+    return VT_DEC;
+  case TK_SV:
+    return VT_SV;
+  case TK_BOOL:
+    return VT_BOOLEAN;
+  default:
+    return VT_INVALID;
+  }
 }
 
 bool compile_node(olo_Compiler *compiler, Node *node) {
@@ -81,6 +128,22 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       if (node_produces_value(statement->kind)) {
         add_opcode(&compiler->bytecode, OC_POP, statement->token.line);
       }
+    }
+    for (size_t i = 0; i < compiler->call_fixup_count; ++i) {
+      FunctionCallFixup fixup = compiler->call_fixups[i];
+      Symbol function;
+      if (!Symbol_table_get(&compiler->symbol_table, fixup.name, &function) ||
+          !function.function) {
+        compile_error(compiler, fixup.node, "undefined function '%s'\n",
+                      fixup.name);
+        return false;
+      }
+      if (function.slot > MAX_CONSTANTS) {
+        compile_error(compiler, fixup.node,
+                      "function address exceeds bytecode offset limit\n");
+        return false;
+      }
+      patch_offset(compiler, fixup.operand_offset, function.slot);
     }
     return true;
   case ND_BLOCK: {
@@ -154,6 +217,46 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
                  node->resolved_type == VT_DEC ? OC_I2F : OC_F2I,
                  node->token.line);
     }
+    return true;
+  }
+  case ND_FN_CALL: {
+    size_t argument_count = 0;
+    for (Node *argument = node->lhs; argument; argument = argument->next) {
+      if (argument_count == UINT8_MAX) {
+        compile_error(compiler, node, "function call has too many arguments\n");
+        return false;
+      }
+      argument_count++;
+    }
+    for (Node *argument = node->lhs; argument; argument = argument->next) {
+      if (!compile_node(compiler, argument)) {
+        return false;
+      }
+    }
+    add_opcode(&compiler->bytecode, OC_CALL, node->token.line);
+    size_t operand_offset = compiler->bytecode.code.count;
+    for (size_t i = 0; i < OFFSET_SIZE; ++i) {
+      append_olo_u8_da(&compiler->bytecode.code, 0);
+    }
+    append_olo_u8_da(&compiler->bytecode.code, (olo_u8)argument_count);
+    return add_call_fixup(compiler, operand_offset, node->token.value.string,
+                          node);
+  }
+  case ND_RETURN: {
+    if (node->lhs) {
+      if (!compile_node(compiler, node->lhs)) {
+        return false;
+      }
+    } else {
+      olo_i64 index =
+          add_const(&compiler->bytecode, (Value){.type = VT_NIL});
+      if (index < 0) {
+        compile_error(compiler, node, "too many constants\n");
+        return false;
+      }
+      emit_const(&compiler->bytecode, (size_t)index, node->token.line);
+    }
+    add_opcode(&compiler->bytecode, OC_RETURN, node->token.line);
     return true;
   }
   case ND_UNARY: {
@@ -233,7 +336,9 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       }
       if (!Symbol_table_set(
               &compiler->scope->symbols, name,
-              (Symbol){compiler->local_count, declared_type, true})) {
+              (Symbol){.slot = compiler->local_count,
+                       .type = declared_type,
+                       .local = true})) {
         compile_error(compiler, node, "could not add local variable '%s'\n",
                       name);
         return false;
@@ -248,7 +353,9 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     }
     if (!Symbol_table_set(
             &compiler->symbol_table, name,
-            (Symbol){compiler->next_slot, declared_type, false})) {
+            (Symbol){.slot = compiler->next_slot,
+                     .type = declared_type,
+                     .local = false})) {
       compile_error(compiler, node, "could not add global variable '%s'\n",
                     name);
       return false;
@@ -263,6 +370,11 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     const char *name = node->token.value.string;
     if (!compiler_scope_get(compiler, name, &symbol)) {
       compile_error(compiler, node, "undefined variable '%s'\n", name);
+      return false;
+    }
+    if (symbol.function) {
+      compile_error(compiler, node, "'%s' is a function, not a variable\n",
+                    name);
       return false;
     }
     if (!compile_node(compiler, node->lhs)) {
@@ -311,7 +423,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
   case ND_VARIABLE: {
     const char *var_name = node->token.value.string;
     Symbol symbol;
-    if (compiler_scope_get(compiler, var_name, &symbol)) {
+    if (compiler_scope_get(compiler, var_name, &symbol) && !symbol.function) {
       switch (symbol.type) {
       case VT_INT:
         add_opcode(&compiler->bytecode,
@@ -386,6 +498,89 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     size_t loop_back = emit_jump(compiler, OC_JMP, node->token.line);
     patch_jump(compiler, loop_back, loop_start);
     patch_jump(compiler, exit_jump, compiler->bytecode.code.count);
+    return true;
+  }
+  case ND_FN_DECL: {
+    if (compiler->scope) {
+      compile_error(compiler, node,
+                    "nested function declarations are not supported\n");
+      return false;
+    }
+
+    size_t parameter_count = 0;
+    for (Node *parameter = node->params; parameter;
+         parameter = parameter->next) {
+      if (parameter_count == UINT8_MAX) {
+        compile_error(compiler, node, "function has too many parameters\n");
+        return false;
+      }
+      parameter_count++;
+    }
+
+    size_t skip_body = emit_jump(compiler, OC_JMP, node->token.line);
+    size_t function_offset = compiler->bytecode.code.count;
+    if (function_offset > MAX_CONSTANTS) {
+      compile_error(compiler, node,
+                    "function address exceeds bytecode offset limit\n");
+      return false;
+    }
+    if (!Symbol_table_set(
+            &compiler->symbol_table, node->lhs->token.value.string,
+            (Symbol){.slot = function_offset,
+                     .type = compiler_type_from_token(node->declared_type),
+                     .function = true})) {
+      compile_error(compiler, node, "could not add function '%s'\n",
+                    node->lhs->token.value.string);
+      return false;
+    }
+
+    CompilerScope function_scope = {0};
+    init_Symbol_table(&function_scope.symbols);
+    CompilerScope *previous_scope = compiler->scope;
+    size_t previous_local_count = compiler->local_count;
+    compiler->scope = &function_scope;
+    compiler->local_count = 0;
+
+    bool success = true;
+    for (Node *parameter = node->params; parameter;
+         parameter = parameter->next) {
+      ValueType type = compiler_type_from_token(parameter->declared_type);
+      if (type == VT_INVALID ||
+          !Symbol_table_set(
+              &function_scope.symbols, parameter->token.value.string,
+              (Symbol){.slot = compiler->local_count,
+                       .type = type,
+                       .local = true})) {
+        compile_error(compiler, parameter,
+                      "could not add function parameter '%s'\n",
+                      parameter->token.value.string);
+        success = false;
+        break;
+      }
+      compiler->local_count++;
+    }
+    if (success) {
+      success = compile_node(compiler, node->rhs);
+    }
+    if (success) {
+      olo_i64 nil_index =
+          add_const(&compiler->bytecode, (Value){.type = VT_NIL});
+      if (nil_index < 0) {
+        compile_error(compiler, node, "too many constants\n");
+        success = false;
+      } else {
+        emit_const(&compiler->bytecode, (size_t)nil_index, node->token.line);
+        add_opcode(&compiler->bytecode, OC_RETURN, node->token.line);
+      }
+    }
+
+    compiler->scope = previous_scope;
+    compiler->local_count = previous_local_count;
+    deinit_Symbol_table(&function_scope.symbols);
+    if (!success) {
+      return false;
+    }
+    patch_jump(compiler, skip_body, compiler->bytecode.code.count);
     return true;
   }
   default:

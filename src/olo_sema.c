@@ -1,11 +1,13 @@
 #include "olo_sema.h"
 #include "olo_error.h"
 #include "olo_ht.h"
+#include "olo_parse.h"
 #include "olo_value.h"
 #include <stdio.h>
 #include <stdarg.h>
 typedef struct {
   ValueType type;
+  Node *function;
 } SemaSymbol;
 GEN_HT(SemaSymbol, SemaSymbolEntry, SemaSymbolTable)
 
@@ -13,6 +15,8 @@ typedef struct SemaScope SemaScope;
 struct SemaScope {
   SemaSymbolTable symbols;
   SemaScope *parent;
+  ValueType return_type;
+  bool is_function;
 };
 
 static void sema_error(const char *source_path, size_t line,
@@ -51,6 +55,54 @@ static bool scope_get(SemaScope *scope, const char *name, SemaSymbol *symbol) {
   return false;
 }
 
+static SemaScope *scope_function(SemaScope *scope) {
+  for (; scope; scope = scope->parent) {
+    if (scope->is_function) {
+      return scope;
+    }
+  }
+  return NULL;
+}
+
+static bool register_function(Node *node, SemaScope *scope,
+                              const char *source_path) {
+  const char *name = node->lhs->token.value.string;
+  SemaSymbol existing;
+  if (SemaSymbol_table_get(&scope->symbols, name, &existing)) {
+    sema_error(source_path, node->token.line,
+               "function '%s' is already declared in this scope\n", name);
+    return false;
+  }
+  if (!SemaSymbol_table_set(&scope->symbols, name,
+                            (SemaSymbol){.function = node})) {
+    sema_error(source_path, node->token.line,
+               "could not add semantic symbol '%s'\n", name);
+    return false;
+  }
+  return true;
+}
+
+static bool statement_returns(Node *node) {
+  if (!node) {
+    return false;
+  }
+  if (node->kind == ND_RETURN) {
+    return true;
+  }
+  if (node->kind == ND_BLOCK) {
+    for (Node *statement = node->lhs; statement; statement = statement->next) {
+      if (statement_returns(statement)) {
+        return true;
+      }
+    }
+  }
+  if (node->kind == ND_IF && node->else_branch) {
+    return statement_returns(node->lhs) &&
+           statement_returns(node->else_branch);
+  }
+  return false;
+}
+
 static bool analyze_expression(Node *node, SemaScope *scope,
                                const char *source_path) {
   if (!node) {
@@ -77,7 +129,52 @@ static bool analyze_expression(Node *node, SemaScope *scope,
                  node->token.value.string);
       return false;
     }
+    if (symbol.function) {
+      sema_error(source_path, node->token.line,
+                 "'%s' is a function, not a variable\n",
+                 node->token.value.string);
+      return false;
+    }
     node->resolved_type = symbol.type;
+    return true;
+  }
+  case ND_FN_CALL: {
+    SemaSymbol symbol;
+    if (!scope_get(scope, node->token.value.string, &symbol) ||
+        !symbol.function) {
+      sema_error(source_path, node->token.line, "undefined function '%s'\n",
+                 node->token.value.string);
+      return false;
+    }
+
+    Node *parameter = symbol.function->params;
+    Node *argument = node->lhs;
+    while (parameter && argument) {
+      if (!analyze_expression(argument, scope, source_path)) {
+        return false;
+      }
+      ValueType parameter_type =
+          token_type_to_value_type(parameter->declared_type);
+      if (argument->resolved_type != parameter_type) {
+        sema_error(source_path, argument->token.line,
+                   "argument type does not match parameter '%s' in call to "
+                   "'%s'\n",
+                   parameter->token.value.string, node->token.value.string);
+        return false;
+      }
+      parameter = parameter->next;
+      argument = argument->next;
+    }
+    if (parameter || argument) {
+      sema_error(source_path, node->token.line,
+                 "function '%s' called with the wrong number of arguments\n",
+                 node->token.value.string);
+      return false;
+    }
+    node->resolved_type =
+        symbol.function->declared_type == TK_NIL
+            ? VT_NIL
+            : token_type_to_value_type(symbol.function->declared_type);
     return true;
   }
   case ND_CAST: {
@@ -169,6 +266,35 @@ static bool analyze_expression(Node *node, SemaScope *scope,
 static bool analyze_statement(Node *node, SemaScope *scope,
                               const char *source_path) {
   switch (node->kind) {
+  case ND_RETURN: {
+    SemaScope *function_scope = scope_function(scope);
+    if (!function_scope) {
+      sema_error(source_path, node->token.line,
+                 "return statement is only valid inside a function\n");
+      return false;
+    }
+    if (node->lhs) {
+      if (function_scope->return_type == VT_NIL) {
+        sema_error(source_path, node->token.line,
+                   "function without a return type cannot return a value\n");
+        return false;
+      }
+      if (!analyze_expression(node->lhs, scope, source_path)) {
+        return false;
+      }
+      if (node->lhs->resolved_type != function_scope->return_type) {
+        sema_error(source_path, node->token.line,
+                   "return type does not match the function return type\n");
+        return false;
+      }
+    } else if (function_scope->return_type != VT_NIL) {
+      sema_error(source_path, node->token.line,
+                 "function must return a value\n");
+      return false;
+    }
+    node->resolved_type = function_scope->return_type;
+    return true;
+  }
   case ND_VAR_DECL: {
     ValueType declared_type = token_type_to_value_type(node->declared_type);
     if (declared_type == VT_INVALID) {
@@ -207,6 +333,12 @@ static bool analyze_statement(Node *node, SemaScope *scope,
     SemaSymbol symbol;
     if (!scope_get(scope, node->token.value.string, &symbol)) {
       sema_error(source_path, node->token.line, "undefined variable '%s'\n",
+                 node->token.value.string);
+      return false;
+    }
+    if (symbol.function) {
+      sema_error(source_path, node->token.line,
+                 "'%s' is a function, not a variable\n",
                  node->token.value.string);
       return false;
     }
@@ -271,6 +403,60 @@ static bool analyze_statement(Node *node, SemaScope *scope,
     deinit_SemaSymbol_table(&block_scope.symbols);
     return success;
   }
+  case ND_FN_DECL: {
+    const char *name = node->lhs->token.value.string;
+    SemaSymbol symbol;
+    if (!SemaSymbol_table_get(&scope->symbols, name, &symbol) ||
+        symbol.function != node) {
+      if (!register_function(node, scope, source_path)) {
+        return false;
+      }
+    }
+
+    ValueType return_type =
+        node->declared_type == TK_NIL
+            ? VT_NIL
+            : token_type_to_value_type(node->declared_type);
+    SemaScope function_scope = {
+        .parent = scope, .return_type = return_type, .is_function = true};
+    init_SemaSymbol_table(&function_scope.symbols);
+    for (Node *parameter = node->params; parameter;
+         parameter = parameter->next) {
+      SemaSymbol existing;
+      ValueType type = token_type_to_value_type(parameter->declared_type);
+      if (type == VT_INVALID) {
+        sema_error(source_path, parameter->token.line,
+                   "unsupported parameter type\n");
+        deinit_SemaSymbol_table(&function_scope.symbols);
+        return false;
+      }
+      if (SemaSymbol_table_get(&function_scope.symbols,
+                               parameter->token.value.string, &existing)) {
+        sema_error(source_path, parameter->token.line,
+                   "parameter '%s' is already declared\n",
+                   parameter->token.value.string);
+        deinit_SemaSymbol_table(&function_scope.symbols);
+        return false;
+      }
+      if (!SemaSymbol_table_set(
+              &function_scope.symbols, parameter->token.value.string,
+              (SemaSymbol){.type = type})) {
+        sema_error(source_path, parameter->token.line,
+                   "could not add semantic symbol '%s'\n",
+                   parameter->token.value.string);
+        deinit_SemaSymbol_table(&function_scope.symbols);
+        return false;
+      }
+    }
+    bool success = analyze_statement(node->rhs, &function_scope, source_path);
+    if (success && return_type != VT_NIL && !statement_returns(node->rhs)) {
+      sema_error(source_path, node->token.line,
+                 "function '%s' must return a value on every path\n", name);
+      success = false;
+    }
+    deinit_SemaSymbol_table(&function_scope.symbols);
+    return success;
+  }
   default:
     return analyze_expression(node, scope, source_path);
   }
@@ -286,6 +472,16 @@ bool analyze_program(Node *program, const char *source_path) {
   init_SemaSymbol_table(&root_scope.symbols);
   bool success = true;
   for (Node *statement = program->lhs; statement; statement = statement->next) {
+    if (statement->kind == ND_FN_DECL &&
+        !register_function(statement, &root_scope, source_path)) {
+      success = false;
+      break;
+    }
+  }
+  for (Node *statement = program->lhs; statement; statement = statement->next) {
+    if (!success) {
+      break;
+    }
     if (!analyze_statement(statement, &root_scope, source_path)) {
       success = false;
       break;

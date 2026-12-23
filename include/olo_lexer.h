@@ -23,7 +23,8 @@
 // continue repeating if true. functions: fn <ident>(<ident>: <type>, <ident>:
 // <type> ...) -> <type> <scope> list the parameters in the parenthesis with
 // <ident>: <type> pairs then use the arrow operator to point to the return
-// type(only one value) can be omitted if no return happens
+// type (only one value). The return type can be omitted for functions that
+// return no value; use `return` for no value or `return <expression>` otherwise.
 typedef enum {
   TK_INT_LIT,
   TK_ADD,

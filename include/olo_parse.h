@@ -35,8 +35,12 @@ typedef enum {
   ND_BLOCK, // scopes
   ND_IF,
   ND_WHILE, //loops
+  ND_FN_DECL, // seperate from a function call
+  ND_PARAM, // function parameter(s) param1 -> param2 -> ... -> NULL
+  ND_FN_CALL,
   ND_PROGRAM,
   ND_PRINT,
+  ND_RETURN,
 } NodeKind;
 typedef struct Node Node;
 
@@ -47,6 +51,7 @@ struct Node {
   ValueType resolved_type;
   Node *lhs;
   Node *rhs;
+  Node *params;
   Node *next;
   Node *else_branch;
 };

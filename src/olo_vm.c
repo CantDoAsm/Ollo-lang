@@ -6,10 +6,14 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <stdlib.h>
 
 //#define STACK_TRACE
 void init_vm(olo_VM *vm) {
   vm->ip = 0;
+  vm->frames = NULL;
+  vm->frame_count = 0;
+  vm->frame_capacity = 0;
   init_bytecode(&vm->chunk);
   init_Value_da(&vm->stack);
   init_Value_da(&vm->globals);
@@ -19,6 +23,7 @@ void free_vm(olo_VM *vm) {
   deinit_Value_da(&vm->stack);
   deinit_bytecode(&vm->chunk);
   deinit_Value_da(&vm->globals);
+  free(vm->frames);
 }
 static size_t read_offset(olo_VM *vm) {
   const olo_u8 *p = &vm->chunk.code.items[vm->ip + 1];
@@ -360,6 +365,59 @@ ExecResult run_vm(olo_VM *vm) {
       }
       break;
     }
+    case OC_CALL: {
+      if (vm->chunk.code.count - vm->ip <= OFFSET_SIZE + 1) {
+        vm_error(vm, "invalid function call instruction\n");
+        return ER_RUNTIME_ERR;
+      }
+      size_t target = read_offset(vm);
+      size_t argument_count = vm->chunk.code.items[vm->ip++];
+      if (target >= vm->chunk.code.count) {
+        vm_error(vm, "invalid function address %zu\n", target);
+        return ER_RUNTIME_ERR;
+      }
+      if (argument_count > vm->stack.count) {
+        vm_error(vm, "function call has fewer stack values than arguments\n");
+        return ER_RUNTIME_ERR;
+      }
+      if (vm->frame_count == vm->frame_capacity) {
+        size_t capacity = vm->frame_capacity ? vm->frame_capacity * 2 : 16;
+        if (capacity < vm->frame_capacity ||
+            capacity > SIZE_MAX / sizeof(*vm->frames)) {
+          vm_error(vm, "function call stack capacity overflow\n");
+          return ER_RUNTIME_ERR;
+        }
+        CallFrame *frames = realloc(vm->frames, capacity * sizeof(*frames));
+        if (!frames) {
+          vm_error(vm, "could not allocate function call frame\n");
+          return ER_RUNTIME_ERR;
+        }
+        vm->frames = frames;
+        vm->frame_capacity = capacity;
+      }
+      vm->frames[vm->frame_count++] =
+          (CallFrame){.return_ip = vm->ip,
+                      .base = vm->stack.count - argument_count};
+      vm->ip = target;
+      break;
+    }
+    case OC_RETURN: {
+      if (vm->frame_count == 0) {
+        vm_error(vm, "return instruction executed outside a function\n");
+        return ER_RUNTIME_ERR;
+      }
+      CallFrame frame = vm->frames[vm->frame_count - 1];
+      if (vm->stack.count <= frame.base) {
+        vm_error(vm, "function returned without a result value\n");
+        return ER_RUNTIME_ERR;
+      }
+      Value result = value_pop(vm);
+      vm->stack.count = frame.base;
+      value_push(vm, result);
+      vm->frame_count--;
+      vm->ip = frame.return_ip;
+      break;
+    }
     case OC_SET_GLOBAL: {
       if (vm->ip + 1 >= vm->chunk.code.count || vm->stack.count == 0) {
         vm_error(vm, "invalid global store instruction\n");
@@ -379,11 +437,14 @@ ExecResult run_vm(olo_VM *vm) {
         return ER_RUNTIME_ERR;
       }
       size_t slot = vm->chunk.code.items[vm->ip + 1];
-      if (slot >= vm->stack.count - 1) {
+      size_t base = vm->frame_count
+                        ? vm->frames[vm->frame_count - 1].base
+                        : 0;
+      if (slot > SIZE_MAX - base || base + slot >= vm->stack.count - 1) {
         vm_error(vm, "invalid local slot %zu\n", slot);
         return ER_RUNTIME_ERR;
       }
-      vm->stack.items[slot] = value_pop(vm);
+      vm->stack.items[base + slot] = value_pop(vm);
       vm->ip += 2;
       break;
     }
@@ -407,11 +468,14 @@ ExecResult run_vm(olo_VM *vm) {
         return ER_RUNTIME_ERR;
       }
       size_t slot = vm->chunk.code.items[vm->ip + 1];
-      if (slot >= vm->stack.count) {
+      size_t base = vm->frame_count
+                        ? vm->frames[vm->frame_count - 1].base
+                        : 0;
+      if (slot > SIZE_MAX - base || base + slot >= vm->stack.count) {
         vm_error(vm, "invalid local slot %zu\n", slot);
         return ER_RUNTIME_ERR;
       }
-      value_push(vm, vm->stack.items[slot]);
+      value_push(vm, vm->stack.items[base + slot]);
       vm->ip += 2;
       break;
     }
