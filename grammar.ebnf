@@ -1,0 +1,71 @@
+digit = "0" | "1" | "2" | "3" | "4"
+      | "5" | "6" | "7" | "8" | "9";
+
+letter = "a" | "b" | ... | "z"
+       | "A" | "B" | ... | "Z";
+
+integer = digit, {digit};
+
+float = digit, {digit}, ".", digit, {digit};
+
+number = integer | float;
+
+identifier = letter, {letter | digit | "_"};
+
+type = "int" | "float" | "str" | "boolean";
+
+expression = logical_or;
+
+logical_or = logical_and, {"or", logical_and};
+
+logical_and = comparison, {"and", comparison};
+
+comparison = arithmetic, [("==" | "!=" | "<" | ">" | "<=" | ">="), arithmetic];
+
+arithmetic = term, {("+" | "-"), term};
+
+term = factor, {("*" | "/"), factor};
+
+factor = "(", expression, ")"
+       | number
+       | "true"
+       | "false"
+       | identifier
+       | fn_call;
+
+
+var_decl = identifier, ":", type, "=", expression;
+
+assignment = identifier, "=", expression;
+
+print_statement = "print", "(", [argument_list], ")";
+
+if_statement = "if", expression, block, ["else", block];
+
+while_loop = "while", expression, block;
+
+statement = var_decl
+          | assignment
+          | print_statement
+          | if_statement
+          | while_loop
+          | fn_call;
+
+
+
+param = identifier, ":", type;
+
+param_list = param, {",", param};
+
+argument_list = expression, {",", expression};
+
+fn_decl = "fn", identifier, "(", [param_list], ")",
+          ["->", type], block;
+
+fn_call = identifier, "(", [argument_list], ")";
+
+
+
+block = "{", {statement}, "}";
+
+program = {fn_decl | statement};
