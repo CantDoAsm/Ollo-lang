@@ -29,6 +29,15 @@ make release
 ./ollo main.olo
 ```
 
+## Prerequisites
+
+Ollo is an entirely `C99` standard codebase. Although testing uses POSIX `clock_gettime` function. And __attribute__((always_inline)) in the VM. You can build the project using the Makefile in the build directory.
+
+```Bourne shell
+cd build
+make release -j<num_cores>
+```
+
 ## Overview
 
 ### Variables
@@ -127,13 +136,3 @@ fn main() {
 this prints
 hello, ollan!
 did you know that 1 + 1 = 2?
-
-## Prerequisites
-
-Ollo is an entirely `C99` standard codebase. Although testing uses POSIX `clock_gettime` function in tests. And __attribute__((always_inline)) in the VM. You can build the project using the Makefile in the build directory.
-
-```Bourne shell
-cd build
-make release -j<num_cores>
-./ollo source.olo
-```
