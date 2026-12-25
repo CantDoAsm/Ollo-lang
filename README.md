@@ -23,13 +23,15 @@ fn main() {
 ## Quickstart
 
 ```ollo
-git clone https://github.com/CantDoAsm/Ollo
+git clone https://github.com/CantDoAsm/Ollo-lang
 cd Ollo/build
 make release
-./ollo source.olo
+./ollo main.olo
 ```
 
 ## Overview
+
+### Variables
 
 Variables declared inside a block are visible only in that block and its
 nested blocks. An inner declaration may shadow an outer variable:
@@ -40,7 +42,7 @@ x: int = 1
 fn main() {
     {
         x: int = 2
-        print(x)
+        print(x, "\n")
     }
     print(x)
 }
@@ -62,6 +64,8 @@ fn main() {
 
 This prints `2`.
 
+### conditionals
+
 `If` statements execute a block based on a boolean condition
 
 ```ollo
@@ -78,6 +82,8 @@ fn main() {
 
 this prints "Bring an umbrella!"
 
+### loops
+
 `while` loops execute a block while a condition is true
 
 ```ollo
@@ -85,7 +91,7 @@ n: int = 5
 
 fn main() {
     while n > 0 {
-        print(n)
+        print(n, "\n")
         n = n - 1
     }
 }
@@ -98,12 +104,36 @@ this prints
 2
 1
 
+### functions
+
+the `fn` keyword is used to declare a function, followed by its name, a parameter list and the function block. With an optional return value by adding '-> \<type>' after the parameter list
+
+```ollo
+fn greet(name: str) {
+    print("hello, ", name, "!\n")
+}
+
+fn add(x:int, y: int) -> int{
+    return a + b
+}
+
+fn main() {
+    greet("ollan") ; the icon's name
+    print("did you know that 1 + 1 = ", add(1, 1), "?\n")
+}
+
+```
+
+this prints
+hello, ollan!
+did you know that 1 + 1 = 2?
+
 ## Prerequisites
 
-Ollo is an entirely `C99` standard codebase. Although testing uses POSIX `clock_gettime` function. You can build the project using the Makefile in the build directory.
+Ollo is an entirely `C99` standard codebase. Although testing uses POSIX `clock_gettime` function in tests. And __attribute__((always_inline)) in the VM. You can build the project using the Makefile in the build directory.
 
 ```Bourne shell
 cd build
-make -j<num_cores>
+make release -j<num_cores>
 ./ollo source.olo
 ```
