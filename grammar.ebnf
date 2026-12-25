@@ -68,4 +68,4 @@ fn_call = identifier, "(", [argument_list], ")";
 
 block = "{", {statement}, "}";
 
-program = {fn_decl | statement};
+program = {fn_decl | var_decl};

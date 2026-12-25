@@ -37,8 +37,8 @@ void free_vm(olo_VM *vm) {
   deinit_Value_da(&vm->globals);
   free(vm->frames);
 }
-__attribute__((always_inline))
-static inline size_t read_offset(const olo_u8 **ip) {
+__attribute__((always_inline)) static inline size_t
+read_offset(const olo_u8 **ip) {
   const olo_u8 *p = *ip + 1;
   size_t v = 0;
   for (size_t i = 0; i < OFFSET_SIZE; ++i)
@@ -54,10 +54,10 @@ static size_t instruction_offset(const olo_VM *vm) {
   return (size_t)(vm->ip - vm->chunk.code.items);
 }
 
-static void print_int(olo_i64 integer) { printf("%ld\n", integer); }
-static void print_dec(double decimal) { printf("%f\n", decimal); }
+static void print_int(olo_i64 integer) { printf("%ld", integer); }
+static void print_dec(double decimal) { printf("%f", decimal); }
 static void print_str(olo_StringView sv) {
-  printf("%.*s\n", (int)sv.len, sv.str);
+  printf("%.*s", (int)sv.len, sv.str);
 }
 static void print_bool(olo_u8 boolean) { puts(boolean ? "true" : "false"); }
 
@@ -120,7 +120,7 @@ static void vm_error(olo_VM *vm, const char *format, ...) {
     ip++;                                                                      \
   } while (0)
 
-/* Assumes the bytecode comes from our own type-checked compiler. */
+// Assumes the bytecode is trusted
 ExecResult run_vm(olo_VM *vm) {
   if (vm->chunk.code.count == 0) {
     return ER_NO_ERR;
@@ -160,7 +160,7 @@ ExecResult run_vm(olo_VM *vm) {
     case OC_POP:
       sp--;
       ip++;
-      break;
+      break;  
 
     case OC_GET_LOCAL:
       *sp++ = base[ip[1]];

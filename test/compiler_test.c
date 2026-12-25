@@ -8,7 +8,10 @@
 bool compiler_test(void) {
     FILE *file = fopen("compiler_test.tmp", "w");
     if (!file) return false;
-    fputs("x: int = 40 + 2", file);
+    fputs("fn main() {\n"
+          "    x: int = 40 + 2\n"
+          "}",
+          file);
     fclose(file);
 
     olo_Compiler compiler;
@@ -20,7 +23,7 @@ bool compiler_test(void) {
     bool passed = parse_ast(&compiler.parser) &&
                   analyze_program(compiler.parser.head, "compiler_test.tmp") &&
                   compile_node(&compiler, compiler.parser.head) &&
-                  compiler.bytecode.constants.count == 2;
+                  compiler.bytecode.constants.count == 3;
 
     deinit_compiler(&compiler);
     remove("compiler_test.tmp");

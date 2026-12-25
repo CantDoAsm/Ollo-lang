@@ -4,8 +4,9 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-static bool test_source(const char *source, bool should_pass) {
+static bool test_source_raw(const char *source, bool should_pass) {
     FILE *file = fopen("sema_test.tmp", "w");
     if (!file) return false;
     fputs(source, file);
@@ -22,7 +23,22 @@ static bool test_source(const char *source, bool should_pass) {
 
     deinit_compiler(&compiler);
     remove("sema_test.tmp");
+    if (!passed) {
+        fprintf(stderr, "semantic test mismatch for source:\n%s\n", source);
+    }
     return passed;
+}
+
+static bool test_source(const char *source, bool should_pass) {
+    char wrapped[8192];
+    if (strstr(source, "fn ") == NULL) {
+        snprintf(wrapped, sizeof(wrapped), "fn main() {\n%s\n}\n", source);
+    } else if (strstr(source, "fn main(") == NULL) {
+        snprintf(wrapped, sizeof(wrapped), "%s\nfn main() {}\n", source);
+    } else {
+        snprintf(wrapped, sizeof(wrapped), "%s", source);
+    }
+    return test_source_raw(wrapped, should_pass);
 }
 
 bool sema_test(void) {
@@ -47,10 +63,10 @@ bool sema_test(void) {
            test_source("fn add(a: int, b: int) -> int {\n"
                        " return a + b\n"
                        "}\n"
-                       "result: int = add(1, 2)",
+                       "fn main() {\n result: int = add(1, 2)\n}",
                        true) &&
            test_source("fn inspect(value: int) {\n print(value)\n}\n"
-                       "inspect(1)",
+                       "fn main() {\n inspect(1)\n}",
                        true) &&
            test_source("fn first() -> int {\n return second()\n}\n"
                        "fn second() -> int {\n return 1\n}",
@@ -61,8 +77,12 @@ bool sema_test(void) {
                        " if flag {\n  return 1\n } else {\n  return 2\n }\n"
                        "}",
                        true) &&
-           test_source("fn add(a: int, b: int) -> int {}\nadd(1)", false) &&
-           test_source("fn add(a: int) -> int {}\nadd(1.5)", false) &&
+           test_source("fn add(a: int, b: int) -> int {}\n"
+                       "fn main() {\n add(1)\n}",
+                       false) &&
+           test_source("fn add(a: int) -> int {}\n"
+                       "fn main() {\n add(1.5)\n}",
+                       false) &&
            test_source("return 1", false) &&
            test_source("fn bad() -> int {\n return\n}", false) &&
            test_source("fn bad() -> int {\n return false\n}", false) &&
@@ -75,5 +95,20 @@ bool sema_test(void) {
            test_source("missing()", false) &&
            test_source("fn duplicate(value: int, value: int) {}", false) &&
            test_source("fn duplicate() {}\nfn duplicate() {}", false) &&
-           test_source("fn value() {}\nvalue: int = 1", false);
+           test_source("fn value() {}\nvalue: int = 1", false) &&
+           test_source_raw("fn helper() {}", false) &&
+           test_source_raw("fn main(value: int) {}", false) &&
+           test_source_raw("fn main() -> int {\n return 1\n}", false) &&
+           test_source_raw("x: int = 1\nprint(x)\nfn main() {}", false) &&
+           test_source_raw("fn main() {\n print(global_value)\n}\n"
+                           "global_value: int = 42",
+                           true) &&
+           test_source_raw("global_value: int = 42\n"
+                           "print(global_value)\n"
+                           "fn main() {}",
+                           false) &&
+           test_source_raw("global_value: int = 42\n"
+                           "global_value: int = 2\n"
+                           "fn main() {}",
+                           false);
 }

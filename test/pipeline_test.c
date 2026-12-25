@@ -9,7 +9,10 @@
 bool pipeline_test(void) {
     FILE *file = fopen("pipeline_test.tmp", "w");
     if (!file) return false;
-    fputs("x: int = 1\n"
+    fputs("global_base: int = 40\n"
+          "global_result: int = 0\n"
+          "fn main() {\n"
+          "x: int = 1\n"
           "x = x + 1\n"
           "{\n"
           "    x: int = 2\n"
@@ -24,10 +27,16 @@ bool pipeline_test(void) {
           "    print(x)\n"
           "}\n"
           "x = x + 1\n"
-          "print(x)\n",
+          "print(x)\n"
+          "forward_result: int = add(40, 2)\n"
+          "noop()\n"
+          "result: int = add(plus_one(20), twice(21))\n"
+          "factorial_result: int = factorial(5)\n"
+          "print(forward_result, result, factorial_result)\n"
+          "global_result = read_global()\n"
+          "}\n",
           file);
-    fputs("forward_result: int = add(40, 2)\n"
-          "fn twice(value: int) -> int {\n"
+    fputs("fn twice(value: int) -> int {\n"
           "    return add(value, value)\n"
           "}\n"
           "fn add(a: int, b: int) -> int {\n"
@@ -45,9 +54,9 @@ bool pipeline_test(void) {
           "    return value\n"
           "}\n"
           "fn noop() {}\n"
-          "noop()\n"
-          "result: int = add(plus_one(20), twice(21))\n"
-          "factorial_result: int = factorial(5)\n",
+          "fn read_global() -> int {\n"
+          "    return global_base + 2\n"
+          "}\n",
           file);
     fclose(file);
 
@@ -68,11 +77,9 @@ bool pipeline_test(void) {
         vm.chunk = compiler.bytecode;
         compiler.bytecode = (Bytecode){0};
         passed = run_vm(&vm) == ER_NO_ERR &&
-                 vm.globals.count == 4 &&
-                 vm.globals.items[0].as.integer == 3 &&
+                 vm.globals.count == 2 &&
+                 vm.globals.items[0].as.integer == 40 &&
                  vm.globals.items[1].as.integer == 42 &&
-                 vm.globals.items[2].as.integer == 63 &&
-                 vm.globals.items[3].as.integer == 120 &&
                  vm.stack.count == 0;
     }
 

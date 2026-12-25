@@ -472,17 +472,78 @@ bool analyze_program(Node *program, const char *source_path) {
   init_SemaSymbol_table(&root_scope.symbols);
   bool success = true;
   for (Node *statement = program->lhs; statement; statement = statement->next) {
-    if (statement->kind == ND_FN_DECL &&
-        !register_function(statement, &root_scope, source_path)) {
+    if (statement->kind == ND_FN_DECL) {
+      success = register_function(statement, &root_scope, source_path);
+    } else if (statement->kind == ND_VAR_DECL) {
+      ValueType type = token_type_to_value_type(statement->declared_type);
+      SemaSymbol existing;
+      if (type == VT_INVALID) {
+        sema_error(source_path, statement->token.line,
+                   "unsupported declared type\n");
+        success = false;
+      } else if (SemaSymbol_table_get(&root_scope.symbols,
+                                      statement->token.value.string,
+                                      &existing)) {
+        sema_error(source_path, statement->token.line,
+                   "global '%s' is already declared\n",
+                   statement->token.value.string);
+        success = false;
+      } else if (!SemaSymbol_table_set(
+                     &root_scope.symbols, statement->token.value.string,
+                     (SemaSymbol){.type = type})) {
+        sema_error(source_path, statement->token.line,
+                   "could not add semantic symbol '%s'\n",
+                   statement->token.value.string);
+        success = false;
+      }
+    } else {
+      sema_error(source_path, statement->token.line,
+                 "only function and variable declarations are allowed at "
+                 "the top level\n");
       success = false;
+    }
+    if (!success)
       break;
+  }
+  if (success) {
+    SemaSymbol entry;
+    if (!SemaSymbol_table_get(&root_scope.symbols, "main", &entry) ||
+        !entry.function) {
+      sema_error(source_path, 0, "program must declare fn main() {}\n");
+      success = false;
+    } else if (entry.function->params ||
+               entry.function->declared_type != TK_NIL) {
+      sema_error(source_path, entry.function->token.line,
+                 "main must take no parameters and return no value\n");
+      success = false;
     }
   }
   for (Node *statement = program->lhs; statement; statement = statement->next) {
-    if (!success) {
+    if (!success)
       break;
+    if (statement->kind == ND_VAR_DECL) {
+      if (!analyze_expression(statement->lhs, &root_scope, source_path)) {
+        success = false;
+        break;
+      }
+      if (statement->lhs->resolved_type !=
+          token_type_to_value_type(statement->declared_type)) {
+        sema_error(source_path, statement->token.line,
+                   "initializer type does not match declared type for '%s'; "
+                   "use an explicit cast\n",
+                   statement->token.value.string);
+        success = false;
+        break;
+      }
+      statement->resolved_type =
+          token_type_to_value_type(statement->declared_type);
     }
-    if (!analyze_statement(statement, &root_scope, source_path)) {
+  }
+  for (Node *statement = program->lhs; statement; statement = statement->next) {
+    if (!success)
+      break;
+    if (statement->kind == ND_FN_DECL &&
+        !analyze_statement(statement, &root_scope, source_path)) {
       success = false;
       break;
     }

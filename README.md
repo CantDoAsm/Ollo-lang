@@ -8,6 +8,18 @@
 
 Ollo is: a C-like, interpreted programming language with static typing backed-in
 
+Every program must declare a no-argument `main` function without a return
+value. Top-level variable declarations create globals, initialized before
+execution starts in `main`:
+
+```ollo
+greeting: str = "Hello, Ollo!"
+
+fn main() {
+    print(greeting)
+}
+```
+
 ## Quickstart
 
 ```ollo
@@ -24,11 +36,14 @@ nested blocks. An inner declaration may shadow an outer variable:
 
 ```ollo
 x: int = 1
-{
-    x: int = 2
+
+fn main() {
+    {
+        x: int = 2
+        print(x)
+    }
     print(x)
 }
-print(x)
 ```
 
 This prints `2` and then `1`.
@@ -38,8 +53,11 @@ value must have the variable's declared type:
 
 ```ollo
 count: int = 1
-count = count + 1
-print(count)
+
+fn main() {
+    count = count + 1
+    print(count)
+}
 ```
 
 This prints `2`.
@@ -48,10 +66,13 @@ This prints `2`.
 
 ```ollo
 is_raining: boolean = true
-if is_raining {
-    print("Bring an umbrella!")
-} else {
-    print("No need for an umbrella")
+
+fn main() {
+    if is_raining {
+        print("Bring an umbrella!")
+    } else {
+        print("No need for an umbrella")
+    }
 }
 ```
 
@@ -61,9 +82,12 @@ this prints "Bring an umbrella!"
 
 ```ollo
 n: int = 5
-while n > 0 {
-    print(n)
-    n = n - 1
+
+fn main() {
+    while n > 0 {
+        print(n)
+        n = n - 1
+    }
 }
 ```
 

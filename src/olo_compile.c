@@ -119,14 +119,50 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
   if (node == NULL)
     return false;
   switch (node->kind) {
-  case ND_PROGRAM:
+  case ND_PROGRAM: {
+    Node *entry = NULL;
+    for (Node *statement = node->lhs; statement; statement = statement->next) {
+      if (statement->kind == ND_FN_DECL &&
+          strcmp(statement->lhs->token.value.string, "main") == 0) {
+        entry = statement;
+      } else if (statement->kind == ND_VAR_DECL) {
+        if (compiler->next_slot > UINT8_MAX) {
+          compile_error(compiler, statement, "too many global variables\n");
+          return false;
+        }
+        if (!Symbol_table_set(
+                &compiler->symbol_table, statement->token.value.string,
+                (Symbol){.slot = compiler->next_slot++,
+                         .type = statement->resolved_type})) {
+          compile_error(compiler, statement, "could not add global '%s'\n",
+                        statement->token.value.string);
+          return false;
+        }
+      }
+    }
+    if (!entry) {
+      compile_error(compiler, node, "program must declare fn main() {}\n");
+      return false;
+    }
+    for (Node *statement = node->lhs; statement; statement = statement->next) {
+      if (statement->kind == ND_VAR_DECL && !compile_node(compiler, statement))
+        return false;
+    }
+    add_opcode(&compiler->bytecode, OC_CALL, entry->token.line);
+    size_t operand_offset = compiler->bytecode.code.count;
+    for (size_t i = 0; i < OFFSET_SIZE; ++i) {
+      append_olo_u8_da(&compiler->bytecode.code, 0);
+    }
+    append_olo_u8_da(&compiler->bytecode.code, 0);
+    if (!add_call_fixup(compiler, operand_offset, "main", entry)) {
+      return false;
+    }
+    add_opcode(&compiler->bytecode, OC_POP, entry->token.line);
+    add_opcode(&compiler->bytecode, OC_EXIT, entry->token.line);
     for (Node *statement = node->lhs; statement != NULL;
          statement = statement->next) {
-      if (!compile_node(compiler, statement)) {
+      if (statement->kind == ND_FN_DECL && !compile_node(compiler, statement)) {
         return false;
-      }
-      if (node_produces_value(statement->kind)) {
-        add_opcode(&compiler->bytecode, OC_POP, statement->token.line);
       }
     }
     for (size_t i = 0; i < compiler->call_fixup_count; ++i) {
@@ -146,6 +182,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       patch_offset(compiler, fixup.operand_offset, function.slot);
     }
     return true;
+  }
   case ND_BLOCK: {
     size_t local_base = compiler->local_count;
     CompilerScope block_scope = {.parent = compiler->scope};
@@ -347,22 +384,26 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
       compiler->scope->local_count++;
       return true;
     }
-    if (compiler->next_slot > UINT8_MAX) {
-      compile_error(compiler, node, "too many global variables\n");
-      return false;
-    }
-    if (!Symbol_table_set(
-            &compiler->symbol_table, name,
-            (Symbol){.slot = compiler->next_slot,
-                     .type = declared_type,
-                     .local = false})) {
-      compile_error(compiler, node, "could not add global variable '%s'\n",
+    Symbol symbol;
+    if (!Symbol_table_get(&compiler->symbol_table, name, &symbol)) {
+      if (compiler->next_slot > UINT8_MAX) {
+        compile_error(compiler, node, "too many global variables\n");
+        return false;
+      }
+      symbol = (Symbol){.slot = compiler->next_slot++,
+                        .type = declared_type};
+      if (!Symbol_table_set(&compiler->symbol_table, name, symbol)) {
+        compile_error(compiler, node, "could not add global variable '%s'\n",
+                      name);
+        return false;
+      }
+    } else if (symbol.function) {
+      compile_error(compiler, node, "'%s' is a function, not a variable\n",
                     name);
       return false;
     }
     add_opcode(&compiler->bytecode, OC_SET_GLOBAL, node->token.line);
-    append_olo_u8_da(&compiler->bytecode.code, (olo_u8)compiler->next_slot);
-    compiler->next_slot++;
+    append_olo_u8_da(&compiler->bytecode.code, (olo_u8)symbol.slot);
     return true;
   }
   case ND_ASSIGN: {
