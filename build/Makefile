@@ -24,7 +24,7 @@ clean:
 	rm -f $(OBJS) $(TARGET)
 
 release:
-	$(MAKE) CFLAGS="-march=native -Ofast -flto -I../include" LDFLAGS="-flto -O1"
+	$(MAKE) CFLAGS="-march=native -O2 -flto -I../include" LDFLAGS="-flto -O1"
 test:
 	$(MAKE) -C ../test/build clean all
 	../test/build/test
