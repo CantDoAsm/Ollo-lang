@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define INIT_STACK_SIZE (1024 * 1024)
 #define FRAMES_MAX (64 * 1024) /* maximum call depth */
@@ -22,6 +23,7 @@ void init_vm(olo_VM *vm) {
   init_bytecode(&vm->chunk);
   init_Value_da(&vm->stack);
   init_Value_da(&vm->globals);
+  vm->struct_arena = (Arena){0};
   vm->stack.items =
       realloc(vm->stack.items, sizeof(*vm->stack.items) * INIT_STACK_SIZE);
   if (!vm->frames || !vm->stack.items) {
@@ -35,10 +37,19 @@ void free_vm(olo_VM *vm) {
   deinit_Value_da(&vm->stack);
   deinit_bytecode(&vm->chunk);
   deinit_Value_da(&vm->globals);
+  arena_free(&vm->struct_arena);
   free(vm->frames);
 }
-__attribute__((always_inline)) static inline size_t
-read_offset(const olo_u8 **ip) {
+
+#if defined(_MSC_VER)
+    #define FORCE_INLINE __forceinline
+#elif defined(__GNUC__) || defined(__clang__)
+    #define FORCE_INLINE inline __attribute__((__always_inline__))
+#else
+    #define FORCE_INLINE inline  // fallback: just a hint
+#endif
+
+FORCE_INLINE static size_t read_offset(const olo_u8 **ip) {
   const olo_u8 *p = *ip + 1;
   size_t v = 0;
   for (size_t i = 0; i < OFFSET_SIZE; ++i)
@@ -160,7 +171,55 @@ ExecResult run_vm(olo_VM *vm) {
     case OC_POP:
       sp--;
       ip++;
-      break;  
+      break;
+
+    case OC_STRUCT: {
+      size_t field_count = ip[1];
+      if (field_count > (size_t)(sp - stack) ||
+          (field_count > 0 && sp - field_count < stack))
+        FAIL("invalid struct field stack state\n");
+      OlloStruct *structure = arena_alloc(
+          &vm->struct_arena,
+          sizeof(*structure) + field_count * sizeof(*structure->fields));
+      if (!structure)
+        FAIL("out of memory while allocating struct\n");
+      structure->field_count = field_count;
+      if (field_count) {
+        memcpy(structure->fields, sp - field_count,
+               field_count * sizeof(*structure->fields));
+        sp -= field_count;
+      }
+      *sp++ = (Value){.type = VT_STRUCT, .as.structure = structure};
+      ip += 2;
+      break;
+    }
+
+    case OC_GET_FIELD: {
+      size_t field_offset = ip[1];
+      if (sp[-1].type != VT_STRUCT || !sp[-1].as.structure)
+        FAIL("member access requires a struct value\n");
+      OlloStruct *structure = sp[-1].as.structure;
+      if (field_offset >= structure->field_count)
+        FAIL("invalid struct field offset %zu\n", field_offset);
+      sp[-1] = structure->fields[field_offset];
+      ip += 2;
+      break;
+    }
+
+    case OC_SET_FIELD: {
+      size_t field_offset = ip[1];
+      if (sp - stack < 2)
+        FAIL("invalid struct field assignment stack state\n");
+      Value owner = sp[-2];
+      if (owner.type != VT_STRUCT || !owner.as.structure)
+        FAIL("member assignment requires a struct value\n");
+      if (field_offset >= owner.as.structure->field_count)
+        FAIL("invalid struct field offset %zu\n", field_offset);
+      owner.as.structure->fields[field_offset] = sp[-1];
+      sp -= 2;
+      ip += 2;
+      break;
+    }
 
     case OC_GET_LOCAL:
       *sp++ = base[ip[1]];
@@ -368,7 +427,12 @@ void dump_stack(const olo_VM *vm) {
     case VT_NIL:
       printf("[nil]");
       break;
-    case VT_INVALID:
+    case VT_STRUCT:
+      printf("[struct][%zu fields]", current_value.as.structure
+                                         ? current_value.as.structure->field_count
+                                         : 0);
+      break;
+  case VT_INVALID:
       printf("[invalid]");
       break;
     }

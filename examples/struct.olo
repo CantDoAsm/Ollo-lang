@@ -1,0 +1,20 @@
+struct Person {
+	name: str,
+	age: int
+}
+
+struct Student {
+  personal_info: Person,
+  class: str,
+  grade: int
+}
+
+fn main() {
+  bar: Student = {personal_info = {name = "marcus", age = 18}, class = "fifth", grade = 64}
+  print("our best student's information:\n")
+  print("name: ", bar.personal_info.name, "\n")
+  print("age: ", bar.personal_info.age, "\n")
+  print("class: ", bar.class,   "\n")
+  print("grade: ", bar.grade,   "\n")
+
+}

@@ -97,7 +97,8 @@ static bool compiler_scope_get(olo_Compiler *compiler, const char *name,
 static bool node_produces_value(NodeKind kind) {
   return kind == ND_BINARY || kind == ND_UNARY || kind == ND_INT ||
          kind == ND_FLOAT || kind == ND_BOOL || kind == ND_SV ||
-         kind == ND_CAST || kind == ND_VARIABLE || kind == ND_FN_CALL;
+         kind == ND_CAST || kind == ND_VARIABLE || kind == ND_FN_CALL ||
+         kind == ND_MEMBER || kind == ND_STRUCT_LIT;
 }
 
 static ValueType compiler_type_from_token(TokenType type) {
@@ -244,6 +245,74 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     }
     emit_const(&compiler->bytecode, (size_t)index, node->token.line);
     return true;
+  }
+  case ND_STRUCT_LIT: {
+    Node *structure = node->resolved_structure;
+    if (!structure || structure->kind != ND_STRUCT_DEF) {
+      compile_error(compiler, node, "struct literal has no resolved type\n");
+      return false;
+    }
+
+    size_t field_count = 0;
+    for (Node *field = structure->params; field; field = field->next) {
+      if (field_count == UINT8_MAX) {
+        compile_error(compiler, node, "struct has too many fields\n");
+        return false;
+      }
+      field_count++;
+    }
+
+    for (Node *field = structure->params; field; field = field->next) {
+      Node *initializer = NULL;
+      for (Node *candidate = node->params; candidate;
+           candidate = candidate->next) {
+        if (strcmp(candidate->token.value.string,
+                   field->token.value.string) == 0) {
+          initializer = candidate;
+          break;
+        }
+      }
+      if (!initializer || !initializer->lhs ||
+          !compile_node(compiler, initializer->lhs)) {
+        compile_error(compiler, node,
+                      "missing or invalid field '%s' in struct literal\n",
+                      field->token.value.string);
+        return false;
+      }
+    }
+
+    add_opcode(&compiler->bytecode, OC_STRUCT, node->token.line);
+    append_olo_u8_da(&compiler->bytecode.code, (olo_u8)field_count);
+    return true;
+  }
+  case ND_MEMBER: {
+    if (!compile_node(compiler, node->lhs)) {
+      return false;
+    }
+    if (!node->lhs->resolved_structure) {
+      compile_error(compiler, node, "member access requires a struct value\n");
+      return false;
+    }
+
+    size_t field_offset = 0;
+    for (Node *field = node->lhs->resolved_structure->params; field;
+         field = field->next) {
+      if (strcmp(field->token.value.string,
+                 node->token.value.string) == 0) {
+        if (field_offset > UINT8_MAX) {
+          compile_error(compiler, node, "struct field offset is too large\n");
+          return false;
+        }
+        add_opcode(&compiler->bytecode, OC_GET_FIELD, node->token.line);
+        append_olo_u8_da(&compiler->bytecode.code, (olo_u8)field_offset);
+        return true;
+      }
+      field_offset++;
+    }
+
+    compile_error(compiler, node, "unknown struct field '%s'\n",
+                  node->token.value.string);
+    return false;
   }
   case ND_CAST: {
     if (!compile_node(compiler, node->lhs)) {
@@ -407,6 +476,36 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     return true;
   }
   case ND_ASSIGN: {
+    if (node->rhs && node->rhs->kind == ND_MEMBER) {
+      Node *target = node->rhs;
+      Node *owner = target->lhs;
+      if (!owner || !owner->resolved_structure ||
+          !compile_node(compiler, owner) || !compile_node(compiler, node->lhs)) {
+        compile_error(compiler, node, "invalid struct member assignment\n");
+        return false;
+      }
+
+      size_t field_offset = 0;
+      for (Node *field = owner->resolved_structure->params; field;
+           field = field->next, field_offset++) {
+        if (strcmp(field->token.value.string,
+                   target->token.value.string) == 0) {
+          if (field_offset > UINT8_MAX) {
+            compile_error(compiler, target, "struct field offset is too large\n");
+            return false;
+          }
+          add_opcode(&compiler->bytecode, OC_SET_FIELD, target->token.line);
+          append_olo_u8_da(&compiler->bytecode.code,
+                           (olo_u8)field_offset);
+          return true;
+        }
+      }
+
+      compile_error(compiler, target, "unknown struct field '%s'\n",
+                    target->token.value.string);
+      return false;
+    }
+
     Symbol symbol;
     const char *name = node->token.value.string;
     if (!compiler_scope_get(compiler, name, &symbol)) {
@@ -482,6 +581,7 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
                    node->token.line);
         break;
       case VT_BOOLEAN:
+      case VT_STRUCT:
         add_opcode(&compiler->bytecode,
                    symbol.local ? OC_GET_LOCAL : OC_GET_GLOBAL,
                    node->token.line);
@@ -623,6 +723,9 @@ bool compile_node(olo_Compiler *compiler, Node *node) {
     }
     patch_jump(compiler, skip_body, compiler->bytecode.code.count);
     return true;
+  }
+  case ND_STRUCT_DEF: {
+    
   }
   default:
     compile_error(compiler, node, "unsupported node kind %d\n", node->kind);

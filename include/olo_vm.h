@@ -19,6 +19,7 @@ typedef struct {
   size_t frame_count;
   size_t frame_capacity;
   Arena frame_arena;
+  Arena struct_arena;
 } olo_VM;
 
 // ER stands for 'Execution Error'.

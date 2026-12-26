@@ -9,8 +9,10 @@
 bool pipeline_test(void) {
     FILE *file = fopen("pipeline_test.tmp", "w");
     if (!file) return false;
-    fputs("global_base: int = 40\n"
+    fputs("struct Point { x: int, y: int }\n"
+          "global_base: int = 40\n"
           "global_result: int = 0\n"
+          "point: Point = { x = 40, y = 2 }\n"
           "fn main() {\n"
           "x: int = 1\n"
           "x = x + 1\n"
@@ -27,7 +29,9 @@ bool pipeline_test(void) {
           "    print(x)\n"
           "}\n"
           "x = x + 1\n"
-          "print(x)\n"
+          "print(x, point.x)\n"
+          "point.x = 99\n"
+          "point.y = point.x + 1\n"
           "forward_result: int = add(40, 2)\n"
           "noop()\n"
           "result: int = add(plus_one(20), twice(21))\n"
@@ -77,9 +81,12 @@ bool pipeline_test(void) {
         vm.chunk = compiler.bytecode;
         compiler.bytecode = (Bytecode){0};
         passed = run_vm(&vm) == ER_NO_ERR &&
-                 vm.globals.count == 2 &&
+                 vm.globals.count == 3 &&
                  vm.globals.items[0].as.integer == 40 &&
                  vm.globals.items[1].as.integer == 42 &&
+                 vm.globals.items[2].type == VT_STRUCT &&
+                 vm.globals.items[2].as.structure->fields[0].as.integer == 99 &&
+                 vm.globals.items[2].as.structure->fields[1].as.integer == 100 &&
                  vm.stack.count == 0;
     }
 

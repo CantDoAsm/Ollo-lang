@@ -29,12 +29,15 @@ typedef struct {
   const char *str;
   size_t len;
 } olo_StringView;
+struct OlloStruct;
+typedef struct OlloStruct OlloStruct;
 typedef enum {
   VT_STR,
   VT_SV,
   VT_INT,
   VT_DEC,
   VT_BOOLEAN,
+  VT_STRUCT,
   VT_NIL,
   VT_INVALID, // used in semantic analysis
 } ValueType;
@@ -48,8 +51,13 @@ typedef struct {
     double decimal;
     olo_u8 boolean;
     olo_u8 *nil; // should be always NULL
+    OlloStruct *structure;
   } as;
 } Value;
+struct OlloStruct {
+  size_t field_count;
+  Value fields[];
+};
 olo_i64 int_to_dec(Value val);
 double dec_to_int(Value val);
 #endif

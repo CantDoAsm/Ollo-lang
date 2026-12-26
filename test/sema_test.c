@@ -96,6 +96,77 @@ bool sema_test(void) {
            test_source("fn duplicate(value: int, value: int) {}", false) &&
            test_source("fn duplicate() {}\nfn duplicate() {}", false) &&
            test_source("fn value() {}\nvalue: int = 1", false) &&
+           test_source_raw("struct Point { x: int, y: float }\n"
+                           "fn main() {}",
+                           true) &&
+           test_source_raw("struct Point { x: int, x: float }\n"
+                           "fn main() {}",
+                           false) &&
+           test_source_raw("struct Point { x: int, y: float }\n"
+                           "point: Point = { x = 1, y = 2.5 }\n"
+                           "fn main() {}",
+                           true) &&
+           test_source_raw("struct Point { x: int, y: float }\n"
+                           "point: Point = { x = 1 }\n"
+                           "fn main() {}",
+                           false) &&
+           test_source_raw("struct Point { x: int }\n"
+                           "point: Point = { y = 1 }\n"
+                           "fn main() {}",
+                           false) &&
+           test_source_raw("struct Point { x: int }\n"
+                           "point: Point = { x = 1.5 }\n"
+                           "fn main() {}",
+                           false) &&
+           test_source_raw("struct Point { x: int }\n"
+                           "point: Point = { x = 1 }\n"
+                           "fn main() {\n print(point.x)\n }",
+                           true) &&
+           test_source_raw("struct Point { x: int }\n"
+                           "point: Point = { x = 1 }\n"
+                           "fn main() {\n print(point.y)\n }",
+                           false) &&
+           test_source_raw("struct Point { x: int }\n"
+                           "point: Point = { x = 1 }\n"
+                           "fn main() {\n point.x = 2\n }",
+                           true) &&
+           test_source_raw("struct Point { x: int }\n"
+                           "point: Point = { x = 1 }\n"
+                           "fn main() {\n point.x = 2.5\n }",
+                           false) &&
+           test_source_raw("struct Position { x: int }\n"
+                           "struct Entity { position: Position }\n"
+                           "entity: Entity = { position = { x = 3 } }\n"
+                           "fn main() {\n"
+                           " entity.position.x = 4\n"
+                           " print(entity.position.x)\n"
+                           "}",
+                           true) &&
+           test_source_raw("struct Point {}\n"
+                           "struct Point {}\n"
+                           "fn main() {}",
+                           false) &&
+           test_source_raw("struct Point {}\n"
+                           "Point: int = 1\n"
+                           "fn main() {}",
+                           false) &&
+           test_source_raw("struct Point {}\n"
+                           "fn Point() {}\n"
+                           "fn main() {}",
+                           false) &&
+           test_source_raw("fn Point() {}\n"
+                           "struct Point {}\n"
+                           "fn main() {}",
+                           false) &&
+           test_source_raw("struct Point {}\n"
+                           "fn main() {\n"
+                           " print(Point)\n"
+                           "}",
+                           false) &&
+           test_source_raw("fn main() {\n"
+                           " struct Point {}\n"
+                           "}",
+                           false) &&
            test_source_raw("fn helper() {}", false) &&
            test_source_raw("fn main(value: int) {}", false) &&
            test_source_raw("fn main() -> int {\n return 1\n}", false) &&

@@ -1,0 +1,24 @@
+fn recursive_fib(n: int) -> int { ; slow for heavy loads
+  if n < 2 {
+      return n
+  }
+  return recursive_fib(n - 1) + recursive_fib(n - 2)
+}
+
+fn iterative_fib(n: int) -> int { ; faster than the recusive approach
+  a: int = 0
+  b: int = 1
+  c: int = 1
+  while n > 0 {
+    c = a + b
+    a = b
+    b = c
+    n = n - 1
+  }
+  return c
+}
+
+fn main() {
+  print("The 10th fibonacci number using recursion: ", recursive_fib(10), "\n")
+  print("The 30th fibanocci number using iteration: ", iterative_fib(30), "\n")
+}

@@ -1,8 +1,8 @@
 #ifndef BYTECODE_H
 #define BYTECODE_H
+#include "arena.h"
 #include "common.h"
 #include "olo_da.h"
-#include "arena.h"
 #include "olo_value.h"
 // how many bytes does a constant index take up in the bytecode?
 #define OFFSET_SIZE 3                                 // bytes
@@ -46,7 +46,10 @@ typedef enum {
   OC_CALL,   // 3-byte absolute target followed by a 1-byte argument count
   OC_RETURN, // returns the top value to the caller
   OC_GET_LOCAL,
-  OC_SET_LOCAL
+  OC_SET_LOCAL,
+  OC_STRUCT,
+  OC_GET_FIELD,
+  OC_SET_FIELD
 } OpCode;
 typedef struct {
   size_t offset;

@@ -38,6 +38,10 @@ typedef enum {
   ND_FN_DECL, // seperate from a function call
   ND_PARAM, // function parameter(s) param1 -> param2 -> ... -> NULL
   ND_FN_CALL,
+  ND_STRUCT_DEF,
+  ND_STRUCT_LIT,
+  ND_FIELD_INIT,
+  ND_MEMBER,
   ND_PROGRAM,
   ND_PRINT,
   ND_RETURN,
@@ -48,12 +52,14 @@ struct Node {
   NodeKind kind;
   Token token; // Tokens store numeric values associated with them
   TokenType declared_type;
+  Token type_token;
   ValueType resolved_type;
   Node *lhs;
   Node *rhs;
   Node *params;
   Node *next;
   Node *else_branch;
+  Node *resolved_structure;
 };
 typedef Node *NodePtr;
 GEN_DA_HEAD(NodePtr, NodeList)

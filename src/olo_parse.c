@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 GEN_DA_IMPL(NodePtr, NodeList)
-
+// TODO: semantically analyse structs, struct member access and struct literals
 static void parse_advance(olo_Parser *parser) {
   parser->current = next_token(&parser->lexer);
 }
@@ -113,13 +113,18 @@ Node *make_binary_node(Token op, Node *lhs, Node *rhs) {
   return node;
 }
 static bool is_valid_type(TokenType value_type) {
-  return value_type == TK_BOOL || value_type == TK_INT ||
-         value_type == TK_FLOAT || value_type == TK_SV;
+  bool is_primitive = value_type == TK_BOOL || value_type == TK_INT ||
+                      value_type == TK_FLOAT || value_type == TK_SV;
+  if (value_type == TK_IDENTIFIER || is_primitive) {
+    return true;
+  }
+  return false;
 }
 static Node *parse_expression(olo_Parser *parser, olo_i32 minimum_precedence);
 static Node *parse_expression_rest(olo_Parser *parser, Node *left,
                                    olo_i32 minimum_precedence);
 static Node *parse_fn_call(olo_Parser *parser, Token name);
+static Node *parse_struct_literal(olo_Parser *parser, Token brace);
 static Node *parse_prefix(olo_Parser *parser) {
   Token token = peek(parser);
   if (match(parser, TK_TRUE) || match(parser, TK_FALSE)) {
@@ -147,6 +152,9 @@ static Node *parse_prefix(olo_Parser *parser) {
   if (match(parser, TK_STR_LIT)) {
     return make_node(ND_SV,
                      token); // TODO: every string is a string view for now
+  }
+  if (match(parser, TK_LBRACE)) {
+    return parse_struct_literal(parser, token);
   }
   if (match(parser, TK_IDENTIFIER)) {
     if (peek(parser).type == TK_LPAREN) {
@@ -188,9 +196,9 @@ static Node *parse_prefix(olo_Parser *parser) {
   return NULL;
 }
 static Node *parse_block(olo_Parser *parser);
-static Node *parse_fn_param(olo_Parser *parser) {
+static Node *parse_typed_identifier(olo_Parser *parser, NodeKind kind) {
   if (peek(parser).type != TK_IDENTIFIER) {
-    parse_error(parser, "expected parameter name");
+    parse_error(parser, "expected identifier\n");
     return NULL;
   }
 
@@ -203,17 +211,19 @@ static Node *parse_fn_param(olo_Parser *parser) {
 
   TokenType declared_type = peek(parser).type;
   if (!is_valid_type(declared_type)) {
-    parse_error(parser, "expected parameter type");
+    parse_error(parser, "expected type");
     return NULL;
   }
+  Token type_token = peek(parser);
   parse_advance(parser);
 
-  Node *param = make_node(ND_PARAM, name);
-  if (!param) {
+  Node *typed_identifier = make_node(kind, name);
+  if (!typed_identifier) {
     return NULL;
   }
-  param->declared_type = declared_type;
-  return param;
+  typed_identifier->declared_type = declared_type;
+  typed_identifier->type_token = type_token;
+  return typed_identifier;
 }
 static Node *parse_fn_decl(olo_Parser *parser) {
   Node *fn_node = make_node(ND_FN_DECL, peek(parser));
@@ -237,7 +247,7 @@ static Node *parse_fn_decl(olo_Parser *parser) {
   // Parameters are separate from fn_node->next, which links statements.
   Node **next_param = &fn_node->params;
   while (peek(parser).type != TK_RPAREN) {
-    Node *param = parse_fn_param(parser);
+    Node *param = parse_typed_identifier(parser, ND_PARAM);
     if (!param) {
       goto err;
     }
@@ -341,6 +351,7 @@ static Node *parse_print(olo_Parser *parser) {
     do {
       Node *expr = parse_expression(parser, 0);
       if (!expr) {
+        free_node(print_node);
         return NULL;
       }
 
@@ -350,6 +361,7 @@ static Node *parse_print(olo_Parser *parser) {
   }
 
   if (!consume(parser, TK_RPAREN)) {
+    free_node(print_node);
     return NULL;
   }
   return print_node;
@@ -361,9 +373,13 @@ static Node *parse_var_decl(olo_Parser *parser, Token name) {
   }
 
   TokenType declared_type = peek(parser).type;
-  if ((!match(parser, TK_INT) && !match(parser, TK_FLOAT) &&
-       !match(parser, TK_SV) && !match(parser, TK_BOOL)) ||
-      !consume(parser, TK_EQ)) {
+  if (!is_valid_type(declared_type)) {
+    parse_error(parser, "expected type");
+    return NULL;
+  }
+  Token type_token = peek(parser);
+  parse_advance(parser);
+  if (!consume(parser, TK_EQ)) {
     return NULL;
   }
 
@@ -378,8 +394,64 @@ static Node *parse_var_decl(olo_Parser *parser, Token name) {
     return NULL;
   }
   declaration->declared_type = declared_type;
+  declaration->type_token = type_token;
   declaration->lhs = initializer;
   return declaration;
+}
+
+static Node *parse_struct_literal(olo_Parser *parser, Token brace) {
+  Node *literal = make_node(ND_STRUCT_LIT, brace);
+  if (!literal) {
+    return NULL;
+  }
+
+  Node **next_field = &literal->params;
+  while (peek(parser).type != TK_RBRACE) {
+    if (peek(parser).type != TK_IDENTIFIER) {
+      parse_error(parser, "expected struct literal field name");
+      goto err;
+    }
+
+    Token field_name = peek(parser);
+    parse_advance(parser);
+    if (!consume(parser, TK_EQ)) {
+      goto err;
+    }
+
+    Node *value = parse_expression(parser, 0);
+    if (!value) {
+      if (!parser->had_error) {
+        parse_error(parser, "expected struct literal field value");
+      }
+      goto err;
+    }
+
+    Node *field = make_node(ND_FIELD_INIT, field_name);
+    if (!field) {
+      free_node(value);
+      goto err;
+    }
+    field->lhs = value;
+    *next_field = field;
+    next_field = &field->next;
+
+    if (!match(parser, TK_COMMA)) {
+      break;
+    }
+    if (peek(parser).type == TK_RBRACE) {
+      parse_error(parser, "expected field after ','");
+      goto err;
+    }
+  }
+
+  if (!consume(parser, TK_RBRACE)) {
+    goto err;
+  }
+  return literal;
+
+err:
+  free_node(literal);
+  return NULL;
 }
 
 static Node *parse_fn_call(olo_Parser *parser, Token name){
@@ -433,25 +505,33 @@ static Node *parse_ident(olo_Parser *parser) {
     return parse_expression_rest(parser, call, 0);
   }
 
+  Node *target = make_node(ND_VARIABLE, name);
+  if (!target) {
+    return NULL;
+  }
+  target = parse_expression_rest(parser, target, 0);
+  if (!target) {
+    return NULL;
+  }
+
   if (match(parser, TK_EQ)) {
     Node *value = parse_expression(parser, 0);
     if (!value) {
+      free_node(target);
       return NULL;
     }
     Node *assignment = make_node(ND_ASSIGN, name);
     if (!assignment) {
+      free_node(target);
       free_node(value);
       return NULL;
     }
     assignment->lhs = value;
+    assignment->rhs = target;
     return assignment;
   }
 
-  Node *variable = make_node(ND_VARIABLE, name);
-  if (!variable) {
-    return NULL;
-  }
-  return parse_expression_rest(parser, variable, 0);
+  return target;
 }
 
 static Node *parse_if_statement(olo_Parser *parser) {
@@ -486,8 +566,7 @@ static Node *parse_if_statement(olo_Parser *parser) {
     }
   }
   return if_node;
-err:
-  {
+err: {
     free_node(if_node);
     return NULL;
   }
@@ -537,6 +616,61 @@ static Node *parse_return(olo_Parser *parser) {
   }
   return return_node;
 }
+
+static void skip_newlines(olo_Parser *parser) {
+  while (peek(parser).type == TK_NEWLINE) {
+    parse_advance(parser);
+  }
+}
+
+static Node *parse_struct_def(olo_Parser *parser) {
+  Node *struct_node = make_node(ND_STRUCT_DEF, peek(parser));
+  if (!struct_node) {
+    return NULL;
+  }
+  parse_advance(parser);
+  if (peek(parser).type != TK_IDENTIFIER) {
+    parse_error(parser, "expected struct name");
+    goto err;
+  }
+  struct_node->rhs = make_node(ND_VARIABLE, peek(parser));
+  if (!struct_node->rhs) {
+    goto err;
+  }
+  parse_advance(parser);
+  if (!consume(parser, TK_LBRACE)) {
+    goto err;
+  }
+  skip_newlines(parser);
+
+  Node **next_field = &struct_node->params;
+  while (peek(parser).type != TK_RBRACE) {
+    Node *field = parse_typed_identifier(parser, ND_PARAM);
+    if (!field) {
+      goto err;
+    }
+    *next_field = field;
+    next_field = &field->next;
+
+    skip_newlines(parser);
+    if (!match(parser, TK_COMMA)) {
+      break;
+    }
+    skip_newlines(parser);
+    if (peek(parser).type == TK_RBRACE) {
+      parse_error(parser, "expected field after ','");
+      goto err;
+    }
+  }
+  if (!consume(parser, TK_RBRACE)) {
+    goto err;
+  }
+  return struct_node;
+err:
+  free_node(struct_node);
+  return NULL;
+}
+
 static Node *parse_statement(olo_Parser *parser) {
   TokenType statement_type = peek(parser).type;
   switch (statement_type) {
@@ -557,6 +691,8 @@ static Node *parse_statement(olo_Parser *parser) {
     return parse_fn_decl(parser);
   case TK_RETURN:
     return parse_return(parser);
+  case TK_STRUCT:
+    return parse_struct_def(parser);
   default:
     return parse_expression(parser, 0);
   }
@@ -573,6 +709,26 @@ static Node *parse_expression_rest(olo_Parser *parser, Node *left,
                                    olo_i32 minimum_precedence) {
   while (left) {
     Token operator = peek(parser);
+    if (operator.type == TK_DOT) {
+      parse_advance(parser);
+      if (peek(parser).type != TK_IDENTIFIER) {
+        parse_error(parser, "expected member name after '.'");
+        free_node(left);
+        return NULL;
+      }
+
+      Token member_name = peek(parser);
+      parse_advance(parser);
+      Node *member = make_node(ND_MEMBER, member_name);
+      if (!member) {
+        free_node(left);
+        return NULL;
+      }
+      member->lhs = left;
+      left = member;
+      continue;
+    }
+
     olo_i32 precedence = precedence_for(operator.type);
     if (precedence == 0 || precedence < minimum_precedence) {
       break;

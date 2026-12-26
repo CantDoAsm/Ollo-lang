@@ -4,9 +4,9 @@ digit = "0" | "1" | "2" | "3" | "4"
 letter = "a" | "b" | ... | "z"
        | "A" | "B" | ... | "Z";
 
-integer = digit, {digit};
+integer = digit, ["_"], {digit, ["_"]};
 
-float = digit, {digit}, ".", digit, {digit};
+float = digit, ["_"], {digit}, ".", digit, ["_"], {digit, ["_"]};
 
 number = integer | float;
 
@@ -63,8 +63,6 @@ fn_decl = "fn", identifier, "(", [param_list], ")",
           ["->", type], block;
 
 fn_call = identifier, "(", [argument_list], ")";
-
-
 
 block = "{", {statement}, "}";
 

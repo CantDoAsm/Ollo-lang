@@ -49,6 +49,7 @@ typedef enum {
   TK_RBRACE,
   TK_COMMA,
   TK_COLON,
+  TK_DOT,
   TK_ARROW,
   TK_PRINT,
   TK_DEC_LIT,
@@ -65,6 +66,7 @@ typedef enum {
   TK_SV,
   TK_BOOL,
   TK_RETURN,
+  TK_STRUCT,
 
   TK_IDENTIFIER,
   TK_EOF,

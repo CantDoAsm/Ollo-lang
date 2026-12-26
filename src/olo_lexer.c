@@ -1,9 +1,9 @@
 #include "olo_lexer.h"
+#include "olo_error.h"
 #include <ctype.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
-
 GEN_DA_IMPL(Token, Tokens)
 
 static void advance_char(olo_Lexer *ls) { ls->current_char = fgetc(ls->fp); }
@@ -65,10 +65,11 @@ static const struct {
   const char *str;
   TokenType type;
 } Keywords[] = {
-    {"if", TK_IF},      {"else", TK_ELSE},    {"while", TK_WHILE},
-    {"fn", TK_FN},      {"int", TK_INT},      {"float", TK_FLOAT},
-    {"String", TK_STR}, {"boolean", TK_BOOL}, {"return", TK_RETURN},
-    {"and", TK_AND},    {"or", TK_OR}, {"str", TK_SV},
+    {"if", TK_IF},         {"else", TK_ELSE},    {"while", TK_WHILE},
+    {"fn", TK_FN},         {"int", TK_INT},      {"float", TK_FLOAT},
+    {"String", TK_STR},    {"boolean", TK_BOOL}, {"return", TK_RETURN},
+    {"and", TK_AND},       {"or", TK_OR},        {"str", TK_SV},
+    {"struct", TK_STRUCT},
 };
 
 static Token token_from_word(char *word) {
@@ -102,9 +103,19 @@ static Token scan_number(olo_Lexer *ls) {
   size_t length = 0, capacity = 0;
   bool has_decimal = false;
   while (isdigit((unsigned char)ls->current_char) ||
-         (ls->current_char == '.' && !has_decimal)) {
+         (ls->current_char == '.' && !has_decimal) || ls->current_char == '_') {
     if (ls->current_char == '.') {
       has_decimal = true;
+    }
+    if (ls->current_char == '_') {
+      advance_char(ls);
+      if (!isdigit(ls->current_char)) {
+        // TODO: report error
+        olo_report_error(ls->source_path,
+                         ls->tokens.items[ls->tokens.count].line,
+                         "expected character after underscore separator\n");
+      }
+      continue;
     }
     if (!append_char(&text, &length, &capacity, (char)ls->current_char)) {
       free(text);
@@ -288,6 +299,9 @@ Token next_token(olo_Lexer *ls) {
       break;
     case ':':
       token = make_token(TK_COLON);
+      break;
+    case '.':
+      token = make_token(TK_DOT);
       break;
     case '!':
       if (ls->current_char == '=') {

@@ -93,6 +93,9 @@ static const char *opcode_name(OpCode opcode) {
   case OC_RETURN: return "RETURN";
   case OC_GET_LOCAL: return "GET_LOCAL";
   case OC_SET_LOCAL: return "SET_LOCAL";
+  case OC_STRUCT: return "STRUCT";
+  case OC_GET_FIELD: return "GET_FIELD";
+  case OC_SET_FIELD: return "SET_FIELD";
   default: return "UNKNOWN";
   }
 }
@@ -110,6 +113,9 @@ static size_t instruction_operand_size(OpCode opcode) {
   case OC_SET_GLOBAL:
   case OC_GET_LOCAL:
   case OC_SET_LOCAL:
+  case OC_STRUCT:
+  case OC_GET_FIELD:
+  case OC_SET_FIELD:
     return 1;
   default:
     return 0;

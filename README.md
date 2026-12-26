@@ -31,7 +31,7 @@ make release
 
 ## Prerequisites
 
-Ollo is an entirely `C99` standard codebase. Although testing uses POSIX `clock_gettime` function. And __attribute__((always_inline)) in the VM. You can build the project using the Makefile in the build directory.
+Ollo is an entirely `C99` standard codebase. Although testing uses POSIX `clock_gettime` function. You can build the project using the Makefile in the build directory.
 
 ```Bourne shell
 cd build
@@ -136,3 +136,31 @@ fn main() {
 this prints
 hello, ollan!
 did you know that 1 + 1 = 2?
+
+### structs 
+
+structs are a sort of 'blueprint' to make a user-defined data-structure that group related data together. They can hold primitive types or other structs as well.
+
+```ollo
+struct Person {
+	name: str,
+	age: int
+}
+
+struct Student {
+  personal_info: Person,
+  class: str,
+  grade: int
+}
+
+fn main() {
+  bar: Student = {personal_info = {name = "marcus", age = 18}, class = "fifth", grade = 64}
+  print("our best student's information:\n")
+  print("name: ", bar.personal_info.name, "\n")
+  print("age: ", bar.personal_info.age, "\n")
+  print("class: ", bar.class,   "\n")
+  print("grade: ", bar.grade,   "\n")
+
+}
+```
+
